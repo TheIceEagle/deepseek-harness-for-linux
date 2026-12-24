@@ -131,6 +131,7 @@ async function main() {
   run('npm', ['ci', '--prefix', 'runtime', '--no-audit', '--no-fund']);
   run('npm', ['run', 'prepare:runtime']);
   run('npm', ['run', 'check:runtime']);
+  console.error('\nTo see which of your installed plugins this release would skip, run: npm run check:plugins');
 }
 
 function summarize(current, next, scripts) {

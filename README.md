@@ -133,7 +133,19 @@ release, or `-- --if-newer` to change nothing when both are current. New
 third-party install scripts stay blocked until you review them and add them to
 `allowScripts` in `runtime/package.json`.
 
-The **Runtime updates** workflow runs the same command every day. It opens a pull
+Harness skips an installed plugin that does not accept its version. Before you
+install a new build, see which of your plugins that affects:
+
+```sh
+npm run check:plugins
+```
+
+It reads the plugins of the app installed on this computer, names the release to
+update to, and changes nothing. Add `-- next`, `-- alpha` or an exact version to
+ask about another Harness release. After installing the build, update the skipped
+plugins on the app's **Plugins** page.
+
+The **Runtime updates** workflow runs the update command every day. It opens a pull
 request for a new `latest` release and starts its checks; nothing merges by
 itself. It also tries the `next` and `alpha` releases, so a failed run warns you
 before such a change reaches `latest`. Opening pull requests needs **Settings →
@@ -236,7 +248,7 @@ This application provides the **Web profile's capabilities**. Features implement
 - The Web sidebar browser is disabled by default and uses an iframe when enabled. Some sites refuse embedding; it does not inherit Electron's embedded browser behavior.
 - Electron's native file dragging, embedded account pages, and desktop-specific integrations do not automatically carry over.
 - This shell has no official DeepSeek desktop updater. Runtime upgrades require an explicit dependency update, verification, and a new build.
-- Third-party Harness plugins must declare compatibility with 0.3.0. Incompatible installed plugins are skipped with a warning; update them through the plugin manager before or after upgrading.
+- Harness skips third-party plugins that do not accept its version until you update them. `npm run check:plugins` lists them before an upgrade.
 - Workflow tests use a local simulated model service and a harmless local plugin. Live provider requests, registry/Git plugin downloads, native dependency builds, and MCP/OAuth connections are not exercised by those tests.
 
 References: [Harness Web flags, authentication, and readiness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/web-app/README.md), [default workspace policy](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/workspace-controller/README.md#first-use-workspace), [Web and Electron browser differences](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-sidebar-browser/README.md), [official desktop architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md). Upstream's current documentation may describe changes newer than the pinned runtime.
