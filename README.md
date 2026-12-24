@@ -12,7 +12,7 @@ server-side JavaScript tool plugins. Native conversations and the agent loop
 remain separate from upstream Harness; React panels and upstream agent hooks
 are not native plugin interfaces. See the [tool setup guide](native/docs/TOOLS.md).
 
-The npm runtime is pinned to **`@deepseek-ai/dsh@0.3.0-rc.4`**, with **Node.js 26.15.1** bundled into the desktop package. This project is independent of DeepSeek's official desktop distribution. Four transitive dependencies are overridden to reviewed patched versions: `fflate@0.8.4`, `@modelcontextprotocol/client@2.3.0`, `@modelcontextprotocol/server@2.3.0`, and `@modelcontextprotocol/core@2.3.0`. The earlier `undici` and `zod` overrides are no longer needed because 0.3.0-rc.4 resolves patched versions itself.
+The desktop package bundles one pinned `@deepseek-ai/dsh` release, named in [runtime/package.json](runtime/package.json), and one Node.js release, named in [.node-version](.node-version). This project is independent of DeepSeek's official desktop distribution. Some transitive dependencies are overridden to reviewed patched versions.
 
 The desktop shell is [MIT licensed](LICENSE). See
 [third-party notices](THIRD_PARTY_NOTICES.md) for upstream attribution.
@@ -44,16 +44,15 @@ Target: **updated Ubuntu 24.04 LTS and 26.04, Linux x86_64**. CI builds the
 installer on 24.04 and checks the same package on both versions, avoiding a
 dependency on the newer distribution's build libraries.
 
-The tested build toolchain is **Node.js 26.15.1, npm 12.1.0, and Rust 1.93.1**
-with the `rustfmt` and `clippy` components. DeepSeek Harness 0.3.0 requires Node
-`^24.22.3` or `>=26.13.1`; Node 26.10.0 is too old. Install Rust using
+The tested build toolchain is **npm 12.1.0, Rust 1.93.1** with the `rustfmt` and
+`clippy` components, and the Node.js release in [.node-version](.node-version).
+Build preparation downloads that official Node build from nodejs.org, checks its
+published checksum, and bundles it with its license notices, so another Node 26
+release on your computer can run the build. Install Rust using
 [rustup](https://rustup.rs/); Ubuntu 24.04's default Rust packages are older than
-this toolchain. Use an official Node.js distribution that includes its `LICENSE`
-file: preparation bundles the executable and its complete third-party notices.
-Node 26.15.1 ships npm 11.21.3; install npm 12.1.0 (`npm install --global npm@12.1.0`)
-so the runtime's existing native install-script allowlist is enforced. Build
-preparation rejects a Node release outside the bundled Harness runtime's
-`engines` range.
+this toolchain. Node 26 ships npm 11; install npm 12.1.0
+(`npm install --global npm@12.1.0`) so the runtime's native install-script
+allowlist is enforced.
 
 Install the Ubuntu build libraries:
 
@@ -111,12 +110,50 @@ To create the Ubuntu installer:
 npm run build
 ```
 
-The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the 0.2.0 installer is approximately **280 MiB**. Build preparation copies the current Node executable into the runtime; use a Node installation suitable for the target machine. The package includes Node and the installed Harness dependencies, so an installed application does not need a separate Node installation.
+The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the 0.2.0 installer is approximately **280 MiB**. The package includes Node and the installed Harness dependencies, so an installed application does not need a separate Node installation.
 
 Install the generated package with Ubuntu's package installer, then open **DeepSeek Harness for Linux** from the applications menu.
 
 The renamed package replaces the earlier **Harness for Linux** installation. Its
 application identifier and saved-profile location remain the same.
+
+## Update the bundled runtime
+
+One command moves Harness to the release behind upstream's `latest` npm tag and
+Node to the newest build of its pinned major release:
+
+```sh
+npm run update:runtime
+```
+
+It changes every pinned version, resolves the runtime lockfile again, installs
+the result, and runs the dependency audit, the backend check and the JavaScript
+plugin checks. Add `-- next`, `-- alpha` or an exact version to try another
+release, or `-- --if-newer` to change nothing when both are current. New
+third-party install scripts stay blocked until you review them and add them to
+`allowScripts` in `runtime/package.json`.
+
+The **Runtime updates** workflow runs the same command every day. It opens a pull
+request for a new `latest` release and starts its checks; nothing merges by
+itself. It also tries the `next` and `alpha` releases, so a failed run warns you
+before such a change reaches `latest`. Opening pull requests needs **Settings →
+Actions → General → Allow GitHub Actions to create and approve pull requests**.
+
+The **Runtime audit** workflow checks the runtime for advisories every day, for
+every runtime change, and before a release. It does not block other changes.
+
+## Publish a release
+
+From an up-to-date `main` with no uncommitted changes:
+
+```sh
+npm version patch
+git push --follow-tags
+```
+
+`npm version` changes the app version, commits it and creates the matching tag.
+The tag builds the installer, repeats all checks on both Ubuntu versions, and
+publishes the tested file with its checksum.
 
 ## Using the app
 
@@ -126,9 +163,9 @@ Enter your API key in the **original Harness interface**, under **Settings → M
 
 ### DeepSeek models
 
-Model selection stays in the original Harness interface under **Settings → Models**; the Rust shell does not keep its own model list. The bundled runtime advertises `deepseek-flash` (DeepSeek-V4.1-Flash; DeepSeek's official servers currently serve the V4.1-Flash-1214 model under this ID) and `deepseek-v4-pro` (DeepSeek-V4-Pro). [DeepSeek's model list](https://api-docs.deepseek.com/quick_start/pricing/) also names only these two IDs; the dated snapshot is the model version, not a separate required ID. DeepSeek's [1214 release note](https://api-docs.deepseek.com/news/news261214/) says "API calls remain unchanged". There is no separate `1214` model ID or picker entry; select `deepseek-flash`. Upstream handles the official model listing, so new models published under those IDs are served by DeepSeek without a shell change, and versioned names appear only when that listing exposes them.
+Model selection stays in the original Harness interface under **Settings → Models**; the Rust shell does not keep its own model list. The bundled runtime knows `deepseek-flash`, the default, and `deepseek-v4-pro`. DeepSeek serves its newest snapshot under each ID, so such an update needs no change here.
 
-The 0.2.0 upgrade moves the bundled runtime to **DeepSeek Harness 0.3.0-rc.4** and **Node.js 26.15.1**. `deepseek-flash` is the default model. See the [0.3.0 release notes](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) for upstream features and fixes.
+A model with a **new ID** can need a newer runtime. Harness reads DeepSeek's model list, but hides a listed model it does not know, and refuses one that asks for a newer Harness version. When a new model is missing, [update the bundled runtime](#update-the-bundled-runtime) first.
 
 Closing the window hides the application and keeps its backend running. Reopen it from the tray; choose **Quit DeepSeek Harness** to stop the backend and exit. Quitting interrupts active work.
 
@@ -228,8 +265,8 @@ the hosted workspace remains unable to invoke desktop startup commands.
 Normal push/PR CI tests the pinned runtime on both supported Ubuntu versions.
 Tagged release builds must pass that CI, the package version/tag consistency
 check, and installation/recovery checks before the existing tested artifact is
-published with `SHA256SUMS`. There is no automatic merge or upstream-version
-activation.
+published with `SHA256SUMS`. New runtime
+releases are proposed as pull requests; nothing merges automatically.
 
 The **0.1.1 recovery changes** have passed the following development checks:
 

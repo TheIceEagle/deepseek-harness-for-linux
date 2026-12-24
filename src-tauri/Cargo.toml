@@ -1,6 +1,7 @@
 [package]
 name = "harness-for-linux"
-version = "0.2.0"
+# The app version is in package.json; Tauri reads it from there.
+version = "0.0.0"
 description = "Unofficial Tauri desktop shell for DeepSeek Harness"
 edition = "2021"
 rust-version = "1.85"

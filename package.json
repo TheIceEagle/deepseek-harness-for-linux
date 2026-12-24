@@ -4,17 +4,21 @@
   "private": true,
   "description": "An unofficial Ubuntu desktop shell for DeepSeek Harness",
   "scripts": {
+    "update:runtime": "node scripts/update-runtime.mjs",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "dev": "tauri dev",
     "build": "tauri build --bundles deb",
     "test:backend": "cargo test --manifest-path src-tauri/Cargo.toml --jobs 2",
     "test:runtime": "node scripts/smoke-backend.mjs",
     "audit:runtime": "node scripts/audit-runtime.mjs",
+    "check:runtime": "npm run audit:runtime && npm run test:runtime && python3 native/compat/tests/test_compat.py",
     "test:desktop": "node scripts/smoke-desktop.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:scripts": "node --test scripts/*.test.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.4",
-    "selenium-webdriver": "4.38.0"
+    "selenium-webdriver": "4.38.0",
+    "semver": "7.8.6"
   }
 }

@@ -1,6 +1,7 @@
 # Runtime dependency overrides
 
-`package.json` pins the Harness runtime to `@deepseek-ai/dsh@0.3.0-rc.4`.
+`package.json` pins the Harness runtime; `npm run update:runtime` moves it. The
+reasons below were last reviewed for `@deepseek-ai/dsh@0.3.0-rc.4`.
 The `overrides` entries keep transitive dependencies on reviewed patched
 versions where that upstream release still requests vulnerable or mismatched
 versions.
@@ -42,7 +43,7 @@ apply to that listing path. `npm audit` reports these findings through
 `@deepseek-ai/dsh-upstream-skills`, `@deepseek-ai/dsh-base`, and
 `@deepseek-ai/dsh`.
 
-CI does not ignore audit findings globally. It runs `npm run audit:runtime`,
+The **Runtime audit** workflow does not ignore findings globally. It runs `npm run audit:runtime`,
 which permits only the individually reviewed node-tar GHSAs listed in
 [`audit-allowlist.json`](audit-allowlist.json) and fails on any other advisory.
 The wrapper also warns when an allowlisted advisory disappears or when the
@@ -59,14 +60,15 @@ runtime lockfile from scratch, inspect the resolved dependency tree, run
 native desktop smoke tests. Removing an MCP override also requires checking HTTP MCP/OAuth behavior;
 the desktop smoke tests do not make MCP requests.
 
-`npm ci` is run with Node 26.15.1 and npm 12.1.0, which enforces the
+`npm ci` is run with the pinned Node and npm 12.1.0, which enforces the
 `allowScripts` list. Only `@deepseek-ai/dsh-subprocess-local`, `koffi`, and
 `node-pty` are approved, matching the release versions resolved by the
 lockfile. `protobufjs@7.6.6`'s postinstall only prints a dependency
 version-scheme warning, so it remains blocked and the install still succeeds.
 
 A clean audit alone is not a reason to remove a pin: it describes the overridden
-dependency tree. Dependabot proposes root npm, runtime npm, Cargo, and GitHub
-Actions updates for review; no automatic merging is configured. Runtime updates
-must also review the exact native-package versions in `allowScripts` and run the
-smoke tests without globally enabling install scripts.
+dependency tree. The **Runtime updates** workflow proposes Harness and Node
+releases, and Dependabot proposes root npm, Cargo, and GitHub Actions updates; no
+automatic merging is configured. The update command moves the `allowScripts`
+entry of upstream's own package and lists new third-party install scripts, which
+stay blocked until a person reviews and adds their exact version.
