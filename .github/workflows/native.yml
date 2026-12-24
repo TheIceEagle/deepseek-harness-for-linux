@@ -4,12 +4,14 @@ on:
     branches: ["**"]
     paths:
       - "native/**"
+      - "plugins/**"
       - "LICENSE"
       - "src-tauri/icons/icon.png"
       - ".github/workflows/native.yml"
   pull_request:
     paths:
       - "native/**"
+      - "plugins/**"
       - "LICENSE"
       - "src-tauri/icons/icon.png"
       - ".github/workflows/native.yml"
