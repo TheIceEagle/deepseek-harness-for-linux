@@ -1,9 +1,10 @@
-// Move the bundled DeepSeek Harness and Node to a newer release.
+// Move the bundled DeepSeek Harness, Node and pnpm to newer releases.
 //
 //   npm run update:runtime [-- <version or npm tag>] [--if-newer] [--pins-only]
 //
 // The default tag is `latest`. The command changes every pinned version and
 // resolves the runtime lockfile again, then installs and checks the result.
+// Node and pnpm stay in their pinned major release.
 //   --if-newer   change nothing when Harness and Node are already current
 //   --pins-only  only edit the files; run no third-party code
 // A Markdown summary goes to stdout and progress goes to stderr.
@@ -28,17 +29,17 @@ export function newestNode(releases, pinned) {
 }
 
 /**
- * Point runtime/package.json at one Harness release. Install scripts of
- * upstream's own packages follow that release. Third-party approvals name an
+ * Point runtime/package.json at one Harness and one pnpm release. Install
+ * scripts of upstream's own packages follow the Harness release. Third-party approvals name an
  * exact reviewed version, so they never move by themselves.
  */
-export function pinHarness(manifest, version) {
+export function pinRuntime(manifest, { harness, pnpm }) {
   const previous = manifest.dependencies[HARNESS];
   const allowScripts = Object.fromEntries(Object.entries(manifest.allowScripts).map(([name, allowed]) => [
-    name.startsWith('@deepseek-ai/') && name.endsWith(`@${previous}`) ? name.slice(0, -previous.length) + version : name,
+    name.startsWith('@deepseek-ai/') && name.endsWith(`@${previous}`) ? name.slice(0, -previous.length) + harness : name,
     allowed,
   ]));
-  return { ...manifest, dependencies: { ...manifest.dependencies, [HARNESS]: version }, allowScripts };
+  return { ...manifest, dependencies: { ...manifest.dependencies, [HARNESS]: harness, pnpm }, allowScripts };
 }
 
 /** Install scripts that the new lockfile contains and the manifest does not decide. */
@@ -90,16 +91,21 @@ async function main() {
   };
   const [manifestText, lockfileText, nodeText, hostText] = await Promise.all(Object.values(paths).map(path => readFile(path, 'utf8')));
   const manifest = JSON.parse(manifestText);
-  const current = { harness: manifest.dependencies[HARNESS], node: nodeText.trim() };
+  const current = { harness: manifest.dependencies[HARNESS], node: nodeText.trim(), pnpm: manifest.dependencies.pnpm };
 
-  const [release, nodeReleases] = await Promise.all([
+  const [release, nodeReleases, pnpmRelease] = await Promise.all([
     fetchJson(`https://registry.npmjs.org/${HARNESS.replace('/', '%2f')}/${encodeURIComponent(requested)}`),
     fetchJson('https://nodejs.org/dist/index.json'),
+    fetchJson(`https://registry.npmjs.org/pnpm/latest-${semver.major(current.pnpm)}`),
   ]);
-  if (!semver.valid(release.version)) throw new Error('The npm registry returned no usable version.');
+  if (!semver.valid(release.version) || !semver.valid(pnpmRelease.version)) throw new Error('The npm registry returned no usable version.');
   // A tag can lag behind the pin. Only an exact version may go back.
   const older = semver.lt(release.version, current.harness) && !semver.valid(requested);
-  const next = { harness: older ? current.harness : release.version, node: newestNode(nodeReleases, current.node) };
+  const next = {
+    harness: older ? current.harness : release.version,
+    node: newestNode(nodeReleases, current.node),
+    pnpm: semver.gt(pnpmRelease.version, current.pnpm) ? pnpmRelease.version : current.pnpm,
+  };
   if (options['if-newer'] && (older || (next.harness === current.harness && next.node === current.node))) {
     console.error(`Nothing newer: ${requested} is ${release.version}, pinned are Harness ${current.harness} and Node ${current.node}.`);
     return;
@@ -110,7 +116,7 @@ async function main() {
 
   const pinnedHost = `TESTED_RUNTIME = '${current.harness}'`;
   if (hostText.split(pinnedHost).length !== 2) throw new Error(`native/compat/runtime.mjs does not contain ${pinnedHost}.`);
-  const nextManifest = pinHarness(manifest, next.harness);
+  const nextManifest = pinRuntime(manifest, next);
   const nextManifestText = `${JSON.stringify(nextManifest, null, 2)}\n`;
   const nextLockfileText = await resolveLockfile(nextManifestText);
   await Promise.all([
@@ -129,7 +135,7 @@ async function main() {
 
 function summarize(current, next, scripts) {
   const change = (name, from, to) => from === to ? `- ${name} stays at ${to}.` : `- ${name} moves from ${from} to ${to}.`;
-  const lines = [change('DeepSeek Harness', current.harness, next.harness), change('Node', current.node, next.node)];
+  const lines = [change('DeepSeek Harness', current.harness, next.harness), change('Node', current.node, next.node), change('pnpm', current.pnpm, next.pnpm)];
   if (current.harness !== next.harness) {
     lines.push('', `Upstream notes: https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v${next.harness}`);
   }

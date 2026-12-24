@@ -1,4 +1,4 @@
-// Complete runtime/ for packaging: check the installed Harness and add the
+// Complete runtime/ for packaging: check the installed packages and add the
 // official Node build named in .node-version, whichever Node runs this script.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,11 +15,14 @@ const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 if (process.platform !== 'linux' || process.arch !== 'x64') {
   throw new Error('This package currently targets Linux x86_64. Prepare a matching Node runtime for other platforms.');
 }
-const pinned = (await readJson(join(runtime, 'package.json'))).dependencies['@deepseek-ai/dsh'];
-const dsh = await readJson(join(runtime, 'node_modules/@deepseek-ai/dsh/package.json')).catch(() => undefined);
-if (dsh?.version !== pinned) {
-  throw new Error(`DeepSeek Harness ${pinned} is not installed (found ${dsh?.version ?? 'none'}). Run: npm ci --prefix runtime`);
-}
+const pins = (await readJson(join(runtime, 'package.json'))).dependencies;
+const [dsh, pnpm] = await Promise.all(['@deepseek-ai/dsh', 'pnpm'].map(async name => {
+  const installed = await readJson(join(runtime, 'node_modules', name, 'package.json')).catch(() => undefined);
+  if (installed?.version !== pins[name]) {
+    throw new Error(`${name} ${pins[name]} is not installed (found ${installed?.version ?? 'none'}). Run: npm ci --prefix runtime`);
+  }
+  return installed;
+}));
 const nodeVersion = (await readFile(join(root, '.node-version'), 'utf8')).trim();
 if (!semver.satisfies(nodeVersion, dsh.engines?.node ?? '*')) {
   throw new Error(`.node-version names Node ${nodeVersion}, but DeepSeek Harness ${dsh.version} needs ${dsh.engines.node}.`);
@@ -28,7 +31,7 @@ if (!semver.satisfies(nodeVersion, dsh.engines?.node ?? '*')) {
 const node = join(runtime, 'node');
 const license = join(runtime, 'NODE-LICENSE');
 if (!(await isPrepared())) await downloadNode();
-console.log(`Prepared Node ${nodeVersion}, its license notices, and DeepSeek Harness ${dsh.version} for Linux x86_64.`);
+console.log(`Prepared Node ${nodeVersion}, its license notices, pnpm ${pnpm.version}, and DeepSeek Harness ${dsh.version} for Linux x86_64.`);
 
 async function isPrepared() {
   try {

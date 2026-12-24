@@ -13,6 +13,7 @@
     "audit:runtime": "node scripts/audit-runtime.mjs",
     "check:runtime": "npm run audit:runtime && npm run test:runtime && python3 native/compat/tests/test_compat.py",
     "test:desktop": "node scripts/smoke-desktop.mjs",
+    "test:workflow": "HARNESS_TEST_WORKFLOW=1 node scripts/smoke-desktop.mjs",
     "tauri": "tauri",
     "test:scripts": "node --test scripts/*.test.mjs"
   },

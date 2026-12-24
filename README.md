@@ -35,7 +35,7 @@ sudo apt install './DeepSeek Harness for Linux_0.2.0_amd64.deb'
 ```
 
 Open **DeepSeek Harness for Linux** from the applications menu. Installed packages
-include Node and the upstream runtime; no separate Node installation is needed.
+include Node, pnpm, and the upstream runtime; no separate Node or pnpm installation is needed.
 Updates use a newly downloaded package; the app does not update itself.
 
 ## Build
@@ -110,7 +110,7 @@ To create the Ubuntu installer:
 npm run build
 ```
 
-The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the 0.2.0 installer is approximately **280 MiB**. The package includes Node and the installed Harness dependencies, so an installed application does not need a separate Node installation.
+The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the 0.2.0 installer is approximately **280 MiB**. The package includes Node, pnpm and the installed Harness dependencies, so an installed application needs no separate Node or pnpm.
 
 Install the generated package with Ubuntu's package installer, then open **DeepSeek Harness for Linux** from the applications menu.
 
@@ -167,6 +167,14 @@ Model selection stays in the original Harness interface under **Settings → Mod
 
 A model with a **new ID** can need a newer runtime. Harness reads DeepSeek's model list, but hides a listed model it does not know, and refuses one that asks for a newer Harness version. When a new model is missing, [update the bundled runtime](#update-the-bundled-runtime) first.
 
+### Plugins
+
+Install and remove plugins through the original Harness **Plugins** page. The
+desktop launcher supplies its bundled Node and pnpm to the upstream plugin
+manager. Plugins fetched from Git or requiring native compilation can still
+need Git or build tools installed separately. Harness's existing plugin and
+dependency-script approval rules remain in effect.
+
 Closing the window hides the application and keeps its backend running. Reopen it from the tray; choose **Quit DeepSeek Harness** to stop the backend and exit. Quitting interrupts active work.
 
 The tray's read-only status shows **Workspace running** or **Workspace stopped**.
@@ -222,7 +230,7 @@ This application provides the **Web profile's capabilities**. Features implement
 - Electron's native file dragging, embedded account pages, and desktop-specific integrations do not automatically carry over.
 - This shell has no official DeepSeek desktop updater. Runtime upgrades require an explicit dependency update, verification, and a new build.
 - Third-party Harness plugins must declare compatibility with 0.3.0. Incompatible installed plugins are skipped with a warning; update them through the plugin manager before or after upgrading.
-- Model requests and plugin installation are not exercised by the current smoke tests. The package includes Node but does not bundle pnpm.
+- Workflow tests use a local simulated model service and a harmless local plugin. Live provider requests, registry/Git plugin downloads, native dependency builds, and MCP/OAuth connections are not exercised by those tests.
 
 References: [Harness Web flags, authentication, and readiness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/web-app/README.md), [default workspace policy](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/workspace-controller/README.md#first-use-workspace), [Web and Electron browser differences](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-sidebar-browser/README.md), [official desktop architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md). Upstream's current documentation may describe changes newer than the pinned runtime.
 
@@ -268,6 +276,20 @@ check, and installation/recovery checks before the existing tested artifact is
 published with `SHA256SUMS`. New runtime
 releases are proposed as pull requests; nothing merges automatically.
 
+The installed-package workflow test uses a fresh profile, synthetic local model
+responses, and deliberately broken system Node/pnpm commands. It checks sending
+and streaming in the original chat interface, stopping generation, real file
+read/write tools, conversation restoration after a renderer reload and backend
+restart, and local plugin installation, activation, and removal. It makes no
+paid model request and does not read the user's saved profile or credentials.
+
+Run it against a development build or the installed package:
+
+```sh
+npm run test:workflow
+HARNESS_TEST_APPLICATION=/usr/bin/harness-for-linux npm run test:workflow
+```
+
 The **0.1.1 recovery changes** have passed the following development checks:
 
 - `cargo test --manifest-path src-tauri/Cargo.toml --jobs 2`: **9 passed**.
@@ -296,8 +318,8 @@ describe the preceding **0.1.0 release**, before the recovery changes:
 - `npm run build` produced the Ubuntu installer; `sudo dpkg -i` installed it successfully. `npm run tauri -- bundle --bundles deb` refreshed the final dependency metadata.
 - Static UI audit: no findings. DESIGN.md lint: no errors (seven informational orphan-token warnings because CSS is canonical).
 
-Model requests require an API key and were not tested. No comparison with Electron
-or cloud generation speedup has been measured.
+Live provider requests require an API key and were not tested. No comparison with
+Electron or cloud generation speedup has been measured.
 
 The smoke scripts and their reports are in `scripts/` and `artifacts/`. Desktop
 tests need `xvfb`, `webkitgtk-webdriver` and `cargo install tauri-driver --locked`.
