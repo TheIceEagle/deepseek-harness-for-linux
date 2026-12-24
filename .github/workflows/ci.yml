@@ -149,7 +149,7 @@ jobs:
           test -s "$installed_resources/licenses/deepseek-harness-MIT.txt"
           test "$("$installed_resources/runtime/node" --version)" = "v$(cat "$GITHUB_WORKSPACE/.node-version")"
           test -s "$installed_resources/runtime/node_modules/pnpm/LICENSE"
-          pnpm_pin="$(node -p "require('./runtime/package.json').dependencies.pnpm")"
+          pnpm_pin="$(node -p "require('$GITHUB_WORKSPACE/runtime/package.json').dependencies.pnpm")"
           test "$("$installed_resources/runtime/node" "$installed_resources/runtime/node_modules/pnpm/bin/pnpm.mjs" --version)" = "$pnpm_pin"
       - name: Check installed backend crash and manual retry
         run: HARNESS_TEST_APPLICATION=/usr/bin/harness-for-linux HARNESS_TEST_CRASH=1 npm run test:desktop
