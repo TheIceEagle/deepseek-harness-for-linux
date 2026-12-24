@@ -88,7 +88,7 @@ Python, or another language. Their runtime must already be installed; the native
 app does not install packages automatically.
 
 For an existing Harness tool plugin, choose **Add JavaScript tool plugin**.
-Select an installed Harness runtime pinned to `@deepseek-ai/dsh@0.3.0-rc.4`,
+Select an installed Harness runtime from the [supported release](docs/TOOLS.md#existing-javascript-tools),
 the plugin module or bundle folder, and an optional plugin settings file. This
 uses an optional Node/Cordis host with its own private profile. The native app
 ships the host code, but does not bundle Node or the upstream runtime.

@@ -10,10 +10,12 @@ chat or a WASM text extension.
 ## Runtime and plugin selection
 
 Use the existing Harness runtime directory containing
-`node_modules/@deepseek-ai/dsh/package.json`. Its version must be exactly
-**0.3.0-rc.4**. An installed original desktop app normally has this runtime under
+`node_modules/@deepseek-ai/dsh/package.json`. The host accepts every build of the
+minor release it was tested with, such as every 0.3 build; `TESTED_RUNTIME` in
+`runtime.mjs` names that build. A newer minor release needs a newer native app.
+An installed original desktop app normally has this runtime under
 `/usr/lib/DeepSeek Harness for Linux/runtime`. For a source checkout, prepare it
-with the repository's tested Node 26.15.1 / npm 12.1.0 toolchain:
+with the repository's tested toolchain:
 
 ```sh
 npm ci --prefix runtime
@@ -41,7 +43,8 @@ The packaged host lives at
 it. The native application's JavaScript connection form supplies these paths.
 Choose a new, empty compatibility profile below the native app's data folder.
 The host marks and locks its own profile and refuses an unrelated nonempty
-folder. It never opens the original Harness profile or imports the native chat
+folder. A profile it created stays usable after the runtime is upgraded. It never
+opens the original Harness profile or imports the native chat
 store. Each connection owns one separate upstream Agent/Session, initially idle;
 creating it does not make an LLM request.
 
@@ -116,7 +119,8 @@ workspace directories. They cover an unchanged upstream tool plugin and bundle,
 normal plugin peer imports, approved credential forwarding with model-key
 isolation and log containment, cancellation,
 result/frame limits, profile locks, crash reopening, unrelated-profile protection,
-unsupported runtime rejection, and zero-tool failure. They use no browser, real
-provider key or LLM call. Set `HARNESS_COMPAT_RUNTIME` to test another copy of the
-same pinned runtime. The standard native checks do not require Node; this suite
+opening a profile from an earlier runtime, unsupported runtime rejection, and
+zero-tool failure. They use no browser, real
+provider key or LLM call. Set `HARNESS_COMPAT_RUNTIME` to test another
+supported runtime. The standard native checks do not require Node; this suite
 is specifically for the optional compatibility path.

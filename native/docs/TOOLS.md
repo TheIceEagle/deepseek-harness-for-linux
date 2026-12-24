@@ -56,7 +56,9 @@ the native app does not automatically read profiles, tabs or cookies.
 
 Choose **Add JavaScript tool plugin**, supply the installed upstream runtime,
 an absolute plugin file/package-folder path, and optionally a settings file.
-The supported runtime is exactly `@deepseek-ai/dsh@0.3.0-rc.4`. An existing
+The app accepts every runtime build of the minor release it was tested with, such
+as every 0.3 build, so updating the desktop app does not break a saved
+connection. A newer minor release needs a newer native app. An existing
 Tauri installation normally supplies it at
 `/usr/lib/DeepSeek Harness for Linux/runtime`. A prepared source `runtime/`
 folder also works with a separately installed Node executable.

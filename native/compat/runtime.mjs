@@ -4,7 +4,17 @@ import { readFile, writeFile, mkdir, lstat, readdir, realpath, unlink, symlink, 
 import { join, resolve, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export const UPSTREAM_VERSION = '0.3.0-rc.4';
+// The Harness build this host is tested with. `npm run update:runtime` sets it.
+export const TESTED_RUNTIME = '0.3.0-rc.4';
+
+const minorRelease = version => /^(\d+\.\d+)\.\d+(?:-[0-9A-Za-z.-]+)?$/.exec(version)?.[1];
+
+// Upstream changes the services this host uses between minor releases, as 0.3
+// did, and the desktop app that supplies the runtime is updated separately. So
+// accept every build of the tested minor release and no other.
+export function supportsRuntime(version, tested = TESTED_RUNTIME) {
+  return minorRelease(version) !== undefined && minorRelease(version) === minorRelease(tested);
+}
 
 export function scrubEnvironment(environment, approvedNames = []) {
   if (!Array.isArray(approvedNames) || approvedNames.length > 32 || approvedNames.some(name =>
@@ -27,7 +37,7 @@ export async function loadCompatibility(options) {
   const require = createRequire(join(runtime, 'package.json'));
   const anchor = require.resolve('@deepseek-ai/dsh/package.json');
   const installed = JSON.parse(await readFile(anchor, 'utf8'));
-  if (installed.version !== UPSTREAM_VERSION) throw new Error('Unsupported Harness runtime version.');
+  if (!supportsRuntime(installed.version)) throw new Error('Unsupported Harness runtime version.');
   const profile = resolve(options.profile);
   if (!isAbsolute(options.profile)) throw new Error('Use an absolute compatibility profile path.');
   await mkdir(profile, { recursive: true, mode: 0o700 });
@@ -35,12 +45,12 @@ export async function loadCompatibility(options) {
   const marker = join(profile, 'native-compat.json');
   if (!(await readdir(profile)).includes('native-compat.json')) {
     if ((await readdir(profile)).length) throw new Error('Choose an empty compatibility profile.');
-    await writeFile(marker, JSON.stringify({ version: 1, runtimeVersion: UPSTREAM_VERSION }) + '\n', { flag: 'wx', mode: 0o600 });
+    await writeFile(marker, JSON.stringify({ version: 1 }) + '\n', { flag: 'wx', mode: 0o600 });
   }
   const markerInfo = await lstat(marker);
   if (!markerInfo.isFile() || markerInfo.isSymbolicLink() || markerInfo.size > 1024) throw new Error('Invalid compatibility profile marker.');
   const marked = JSON.parse(await readFile(marker, 'utf8'));
-  if (marked.version !== 1 || marked.runtimeVersion !== UPSTREAM_VERSION) throw new Error('Invalid compatibility profile marker.');
+  if (marked.version !== 1) throw new Error('Invalid compatibility profile marker.');
   await chmod(profile, 0o700);
   const lock = join(profile, 'native-compat.lock');
   try {
@@ -88,7 +98,7 @@ export async function loadCompatibility(options) {
     }
     let manifest = {};
     try { manifest = JSON.parse(await readFile(join(pluginRoot, 'package.json'), 'utf8')); } catch {}
-    if (boot.evaluatePluginCompatibility(manifest, {}, UPSTREAM_VERSION)) throw new Error('The plugin requires a different Harness runtime.');
+    if (boot.evaluatePluginCompatibility(manifest, {}, installed.version)) throw new Error('The plugin requires a different Harness runtime.');
     const packageName = manifest.name ?? 'native-selected-plugin';
     if (!/^(@[a-zA-Z0-9_-]+\/)?[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(packageName)) throw new Error('Invalid plugin package name.');
     boot.writeProfileManifest(dir, { private: true, type: 'module', dependencies: { [packageName]: 'file:' + pluginRoot }, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } } });

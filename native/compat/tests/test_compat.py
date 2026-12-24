@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 HOST = ROOT / "native/compat/host.mjs"
 RUNTIME = Path(os.environ.get("HARNESS_COMPAT_RUNTIME", ROOT / "runtime")).resolve()
+NODE = RUNTIME / "node" if (RUNTIME / "node").is_file() else shutil.which("node")
 FIXTURE = ROOT / "native/compat/fixtures/echo-plugin.mjs"
 KEY = "native-compat-synthetic-credential-not-real"
 
@@ -25,8 +26,7 @@ class Host:
         workspace.mkdir(exist_ok=True)
         environment = dict(os.environ)
         environment.update({"DEEPSEEK_API_KEY": KEY, "GITHUB_TOKEN": KEY, "UNAPPROVED_SECRET": KEY, "DSH_UNTRUSTED_TOKEN": KEY, "DSH_HOME": str(scratch / "original-harness"), "XDG_DATA_HOME": str(scratch / "data"), "XDG_CONFIG_HOME": str(scratch / "config"), "XDG_CACHE_HOME": str(scratch / "cache")})
-        node = str(RUNTIME / "node") if (RUNTIME / "node").is_file() else shutil.which("node")
-        command = [node, str(HOST), "--runtime", str(runtime), "--profile", str(self.profile), "--plugin", str(plugin)]
+        command = [str(NODE), str(HOST), "--runtime", str(runtime), "--profile", str(self.profile), "--plugin", str(plugin)]
         for name in env_names:
             command.extend(["--env-name", name])
         self.process = subprocess.Popen(command, cwd=workspace, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -232,6 +232,30 @@ class CompatibilityTests(unittest.TestCase):
         replacement = self.host(profile=host.profile)
         replacement.initialize()
         self.assertEqual(replacement.rpc("ping")["result"], {})
+
+    def test_a_profile_from_an_earlier_runtime_opens_after_an_upgrade(self):
+        host = self.host()
+        host.initialize()
+        host.close()
+        # Earlier app versions recorded the exact runtime build in the marker.
+        (host.profile / "native-compat.json").write_text('{"version":1,"runtimeVersion":"0.2.1-rc.5"}\n')
+        (host.profile / "saved-by-plugin").write_text("kept")
+        upgraded = self.host(profile=host.profile)
+        upgraded.initialize()
+        response = upgraded.rpc("tools/call", {"name": "compat_echo", "arguments": {"text": "after upgrade"}})["result"]
+        self.assertEqual(response["content"][0]["text"], "after upgrade")
+        self.assertEqual((host.profile / "saved-by-plugin").read_text(), "kept")
+
+    def test_only_builds_of_the_tested_minor_release_are_supported(self):
+        script = "import { supportsRuntime } from " + json.dumps((HOST.parent / "runtime.mjs").as_uri()) + "; console.log(JSON.stringify(process.argv.slice(1).map(version => supportsRuntime(version, '0.3.0-rc.4'))))"
+        def supported(*versions):
+            return json.loads(subprocess.check_output([str(NODE), "--input-type=module", "--eval", script, "--", *versions]))
+        self.assertEqual(supported("0.3.0-rc.1", "0.3.0-rc.5", "0.3.0", "0.3.12"), [True] * 4)
+        self.assertEqual(supported("0.2.1-rc.5", "0.4.0-alpha.1", "0.30.0", "1.3.0", "0.3", "v0.3.0", ""), [False] * 7)
+
+    def test_the_host_is_pinned_to_the_bundled_runtime(self):
+        pinned = json.loads((ROOT / "runtime/package.json").read_text())["dependencies"]["@deepseek-ai/dsh"]
+        self.assertIn(f"TESTED_RUNTIME = '{pinned}'", (HOST.parent / "runtime.mjs").read_text())
 
     def test_a_plugin_without_server_tools_is_not_misreported_as_connected(self):
         plugin = self.scratch / "ui-only.mjs"
