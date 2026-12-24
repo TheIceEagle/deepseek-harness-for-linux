@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { newestNode, pinHarness, undecidedScripts } from './update-runtime.mjs';
+import { newestNode, pinRuntime, undecidedScripts } from './update-runtime.mjs';
 
 const manifest = {
   name: 'runtime',
-  dependencies: { '@deepseek-ai/dsh': '0.3.0-rc.4', other: '1.0.0' },
+  dependencies: { '@deepseek-ai/dsh': '0.3.0-rc.4', pnpm: '11.29.0', other: '1.0.0' },
   overrides: { fflate: '0.8.4' },
   allowScripts: { '@deepseek-ai/dsh-subprocess-local@0.3.0-rc.4': true, 'koffi@3.1.1': true },
 };
@@ -18,8 +18,8 @@ test('Node stays in its major release and needs a Linux build', () => {
 });
 
 test('a Harness update moves its own install script but no third-party approval', () => {
-  const next = pinHarness(manifest, '0.3.0');
-  assert.deepEqual(next.dependencies, { '@deepseek-ai/dsh': '0.3.0', other: '1.0.0' });
+  const next = pinRuntime(manifest, { harness: '0.3.0', pnpm: '11.29.1' });
+  assert.deepEqual(next.dependencies, { '@deepseek-ai/dsh': '0.3.0', pnpm: '11.29.1', other: '1.0.0' });
   assert.deepEqual(next.allowScripts, { '@deepseek-ai/dsh-subprocess-local@0.3.0': true, 'koffi@3.1.1': true });
   assert.deepEqual(next.overrides, manifest.overrides);
   assert.equal(manifest.dependencies['@deepseek-ai/dsh'], '0.3.0-rc.4', 'the input is unchanged');

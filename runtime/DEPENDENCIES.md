@@ -72,3 +72,20 @@ releases, and Dependabot proposes root npm, Cargo, and GitHub Actions updates; n
 automatic merging is configured. The update command moves the `allowScripts`
 entry of upstream's own package and lists new third-party install scripts, which
 stay blocked until a person reviews and adds their exact version.
+
+## Bundled plugin package manager
+
+The desktop runtime also pins pnpm 11, the major release that upstream's own
+desktop app bundles. The pinned Harness plugin manager
+uses pnpm for installation, removal, and registry inspection. Bundling its
+JavaScript distribution beside Node avoids requiring a separate developer-tool
+installation and retains the pnpm 11 build-script approval behavior understood
+by this Harness release. `npm run update:runtime` also moves pnpm to the newest
+release of its pinned major version.
+
+`launch.mjs` supplies the executable through Harness's public packaged-launcher
+API. Package operations use the bundled Node executable and pnpm entry point;
+only their `PATH` is added to Harness's scrubbed subprocess environment. The
+backend also puts its bundled Node first on its own `PATH` for Node-based tools.
+The desktop session's environment is unchanged. `npm run test:workflow` installs
+and removes a plugin with it while the system's own Node and pnpm are broken.
