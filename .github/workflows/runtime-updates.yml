@@ -1,0 +1,95 @@
+name: Runtime updates
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Harness version or npm tag to propose
+        default: latest
+permissions:
+  contents: read
+concurrency:
+  group: runtime-updates
+jobs:
+  propose:
+    name: Propose the current release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # This job can write, so it only edits pins and runs no third-party code.
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Install the update command
+        run: |
+          npm install --global npm@12.1.0
+          npm ci --ignore-scripts
+      - name: Update the pins
+        env:
+          REQUESTED: ${{ inputs.version || 'latest' }}
+        run: npm run --silent update:runtime -- "$REQUESTED" --if-newer --pins-only > "$RUNNER_TEMP/summary.md"
+      - name: Open a pull request and start its checks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet; then
+            echo "The pinned runtime is current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          harness="$(node -p "require('./runtime/package.json').dependencies['@deepseek-ai/dsh']")"
+          branch="runtime/$harness-node-$(cat .node-version)"
+          title="Update the runtime to Harness $harness and Node $(cat .node-version)"
+          if [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+            echo "$branch was already proposed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch --create "$branch"
+            git commit --all --message "$title"
+            git push origin "$branch"
+          fi
+          if ! gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/summary.md"; then
+            echo "::error::Allow GitHub Actions to create pull requests under Settings, Actions, General. Then run this workflow again."
+            exit 1
+          fi
+          # GitHub starts no push or pull request checks for a branch that a
+          # workflow pushed, so start them here.
+          for workflow in ci.yml audit.yml native.yml; do
+            gh workflow run "$workflow" --ref "$branch"
+          done
+          gh pr list --state open --json number,headRefName,author \
+            --jq ".[] | select(.author.is_bot and (.headRefName | startswith(\"runtime/\")) and .headRefName != \"$branch\") | .number" |
+            while read -r older; do
+              gh pr close "$older" --comment "A newer runtime release replaces this one."
+            done
+  early:
+    name: Try the ${{ matrix.tag }} release early
+    if: github.event_name == 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [next, alpha]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Install the update command
+        run: |
+          npm install --global npm@12.1.0
+          npm ci
+      - name: Update this checkout and check the result
+        run: npm run --silent update:runtime -- "${{ matrix.tag }}" --if-newer >> "$GITHUB_STEP_SUMMARY"
