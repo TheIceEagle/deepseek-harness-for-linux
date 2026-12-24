@@ -194,7 +194,13 @@ try {
         } catch { return false; }
       }, 15000, 'Reopening must recover a stale loading screen');
       assert.equal(await latestBackendPid(), originalBackendPid, 'Loading recovery must preserve the running workspace');
-      await driver.executeScript('document.body.replaceChildren();');
+      // Upstream can still add a dialog to the body while it finishes mounting.
+      // Keep the page empty until reopening replaces this document.
+      await driver.executeScript(`
+        const blank = () => { if (document.body.childElementCount > 0) document.body.replaceChildren(); };
+        new MutationObserver(blank).observe(document.body, { childList: true });
+        blank();
+      `);
       assert.equal(await workspaceVisible(), false, 'The renderer is blank before reopening');
       await writeFile(join(artifacts, 'reopen-blank.png'), await driver.takeScreenshot(), 'base64');
       await reopen();
