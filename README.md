@@ -12,7 +12,7 @@ server-side JavaScript tool plugins. Native conversations and the agent loop
 remain separate from upstream Harness; React panels and upstream agent hooks
 are not native plugin interfaces. See the [tool setup guide](native/docs/TOOLS.md).
 
-The npm runtime is pinned to **`@deepseek-ai/dsh@0.2.1-rc.5`**. This project is independent of DeepSeek's official desktop distribution. Four transitive dependencies are overridden to patched versions: `undici@8.12.2`, `zod@4.6.7`, `fflate@0.8.3`, and `@modelcontextprotocol/client@2.3.0`.
+The npm runtime is pinned to **`@deepseek-ai/dsh@0.3.0-rc.4`**, with **Node.js 26.15.1** bundled into the desktop package. This project is independent of DeepSeek's official desktop distribution. Four transitive dependencies are overridden to reviewed patched versions: `fflate@0.8.4`, `@modelcontextprotocol/client@2.3.0`, `@modelcontextprotocol/server@2.3.0`, and `@modelcontextprotocol/core@2.3.0`. The earlier `undici` and `zod` overrides are no longer needed because 0.3.0-rc.4 resolves patched versions itself.
 
 The desktop shell is [MIT licensed](LICENSE). See
 [third-party notices](THIRD_PARTY_NOTICES.md) for upstream attribution.
@@ -31,7 +31,7 @@ download, then install it. Adjust the version in the filename to match the relea
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo apt install './DeepSeek Harness for Linux_0.1.2_amd64.deb'
+sudo apt install './DeepSeek Harness for Linux_0.2.0_amd64.deb'
 ```
 
 Open **DeepSeek Harness for Linux** from the applications menu. Installed packages
@@ -44,12 +44,16 @@ Target: **updated Ubuntu 24.04 LTS and 26.04, Linux x86_64**. CI builds the
 installer on 24.04 and checks the same package on both versions, avoiding a
 dependency on the newer distribution's build libraries.
 
-The tested build toolchain is **Node.js 26.10.0, npm 12.1.0, and Rust 1.93.1**
-with the `rustfmt` and `clippy` components. Install Rust using
+The tested build toolchain is **Node.js 26.15.1, npm 12.1.0, and Rust 1.93.1**
+with the `rustfmt` and `clippy` components. DeepSeek Harness 0.3.0 requires Node
+`^24.22.3` or `>=26.13.1`; Node 26.10.0 is too old. Install Rust using
 [rustup](https://rustup.rs/); Ubuntu 24.04's default Rust packages are older than
 this toolchain. Use an official Node.js distribution that includes its `LICENSE`
 file: preparation bundles the executable and its complete third-party notices.
-npm 12.1.0 enforces the runtime's existing native install-script allowlist.
+Node 26.15.1 ships npm 11.21.3; install npm 12.1.0 (`npm install --global npm@12.1.0`)
+so the runtime's existing native install-script allowlist is enforced. Build
+preparation rejects a Node release outside the bundled Harness runtime's
+`engines` range.
 
 Install the Ubuntu build libraries:
 
@@ -66,7 +70,11 @@ uses WebKitGTK **2.52.6**; older WebKit versions are untested. Native GUI checks
 under Xvfb with a fresh profile and no model request. They do not establish GPU
 or Wayland compatibility for every desktop environment.
 
-| OS | Current verification |
+The table records the last completed CI verification, which used the previous
+0.2.1-rc.5 runtime. The 0.2.0 runtime checks in [Validation](#validation) were
+run locally on Ubuntu 26.04.1; CI runs the rebuilt package on both versions.
+
+| OS | Recorded verification (0.2.1-rc.5 CI) |
 | --- | --- |
 | Ubuntu 24.04.5 LTS x86_64 | Clean source build, 12 Rust tests, backend and all native recovery/tray checks; isolated Docker/Xvfb environment |
 | Ubuntu 26.04.1 x86_64 | Local source build, 12 Rust tests, backend and all native recovery/tray checks; Xvfb environment |
@@ -103,7 +111,7 @@ To create the Ubuntu installer:
 npm run build
 ```
 
-The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the current installer is approximately **176 MiB**. Build preparation copies the current Node executable into the runtime; use a Node installation suitable for the target machine. The package includes Node and the installed Harness dependencies, so an installed application does not need a separate Node installation.
+The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the 0.2.0 installer is approximately **280 MiB**. Build preparation copies the current Node executable into the runtime; use a Node installation suitable for the target machine. The package includes Node and the installed Harness dependencies, so an installed application does not need a separate Node installation.
 
 Install the generated package with Ubuntu's package installer, then open **DeepSeek Harness for Linux** from the applications menu.
 
@@ -115,6 +123,12 @@ application identifier and saved-profile location remain the same.
 The launcher starts Harness on a dynamically assigned loopback port and waits for its authenticated startup URL before opening the workspace. The service is bound to `127.0.0.1`.
 
 Enter your API key in the **original Harness interface**, under **Settings → Models**, when prompted. Do not paste it into this development chat. Model access and usage charges follow your provider account.
+
+### DeepSeek models
+
+Model selection stays in the original Harness interface under **Settings → Models**; the Rust shell does not keep its own model list. The bundled runtime advertises `deepseek-flash` (DeepSeek-V4.1-Flash; DeepSeek's official servers currently serve the V4.1-Flash-1214 model under this ID) and `deepseek-v4-pro` (DeepSeek-V4-Pro). [DeepSeek's model list](https://api-docs.deepseek.com/quick_start/pricing/) also names only these two IDs; the dated snapshot is the model version, not a separate required ID. DeepSeek's [1214 release note](https://api-docs.deepseek.com/news/news261214/) says "API calls remain unchanged". There is no separate `1214` model ID or picker entry; select `deepseek-flash`. Upstream handles the official model listing, so new models published under those IDs are served by DeepSeek without a shell change, and versioned names appear only when that listing exposes them.
+
+The 0.2.0 upgrade moves the bundled runtime to **DeepSeek Harness 0.3.0-rc.4** and **Node.js 26.15.1**. `deepseek-flash` is the default model. See the [0.3.0 release notes](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) for upstream features and fixes.
 
 Closing the window hides the application and keeps its backend running. Reopen it from the tray; choose **Quit DeepSeek Harness** to stop the backend and exit. Quitting interrupts active work.
 
@@ -170,13 +184,39 @@ This application provides the **Web profile's capabilities**. Features implement
 - The Web sidebar browser is disabled by default and uses an iframe when enabled. Some sites refuse embedding; it does not inherit Electron's embedded browser behavior.
 - Electron's native file dragging, embedded account pages, and desktop-specific integrations do not automatically carry over.
 - This shell has no official DeepSeek desktop updater. Runtime upgrades require an explicit dependency update, verification, and a new build.
+- Third-party Harness plugins must declare compatibility with 0.3.0. Incompatible installed plugins are skipped with a warning; update them through the plugin manager before or after upgrading.
 - Model requests and plugin installation are not exercised by the current smoke tests. The package includes Node but does not bundle pnpm.
 
 References: [Harness Web flags, authentication, and readiness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/web-app/README.md), [default workspace policy](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/workspace-controller/README.md#first-use-workspace), [Web and Electron browser differences](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-sidebar-browser/README.md), [official desktop architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md). Upstream's current documentation may describe changes newer than the pinned runtime.
 
 ## Validation
 
-The **0.1.2 release-readiness changes** pass formatting, strict Clippy, and all
+The **0.2.0 runtime upgrade** bundles DeepSeek Harness 0.3.0-rc.4 and Node.js
+26.15.1. Local checks on Ubuntu 26.04.1 (WebKitGTK 2.52.6, Rust 1.93.1) passed:
+
+- `cargo test --manifest-path src-tauri/Cargo.toml --locked`: **12 passed**.
+- `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`: passed.
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings`: passed.
+- `npm run audit:runtime`: **4 vulnerable packages / 22 advisory findings**, all explicitly allowlisted node-tar findings; **no unallowlisted advisories**. Raw `npm audit` still exits nonzero for the upstream `tar@7.5.24` range documented in [runtime/DEPENDENCIES.md](runtime/DEPENDENCIES.md).
+- `npm run test:runtime`: runtime **0.3.0-rc.4**, Node **v26.15.1**, startup **4,141 ms**, authenticated HTML and application script **200**, graceful exit **0**, shutdown **373 ms**. The report is `artifacts/backend-smoke.json`.
+- Model catalog: resolving the installed adapter's defaults returned `deepseek-flash` (DeepSeek-V4.1-Flash, text and image, 1,048,576-token context) and `deepseek-v4-pro` (DeepSeek-V4-Pro, text only, 1,048,576-token context); `deepseek-flash` is the default. No model request was made.
+- Profile reuse: a profile initialized by the old 0.2.1-rc.5 runtime opened twice under 0.3.0-rc.4 (page and script **200**, graceful exit **0**).
+- `HARNESS_TEST_REOPEN=1 HARNESS_TEST_WEBKIT_CRASH=1 npm run test:desktop`: passed, including the startup sign-in handoff (which failed before the 0.3.0 auth-page detection fix), draft preservation, stale-loading and blank-renderer recovery, stopped-backend and immediate-reopen recovery, WebKit renderer crash recovery, and tray status.
+- `HARNESS_TEST_FAILURE=1 npm run test:desktop` and `HARNESS_TEST_CRASH=1 npm run test:desktop`: passed.
+- `python3 native/compat/tests/test_compat.py`: **13 passed**. The Rust `harness-native-mcp` compatibility example ran against the upgraded runtime: `Rust MCP and unchanged Harness JavaScript tool interoperability passed.`
+- `CARGO_BUILD_JOBS=4 npm run build`: produced `DeepSeek Harness for Linux_0.2.0_amd64.deb` (**280.12 MiB**). The extracted package layout contains Node **v26.15.1** and Harness **0.3.0-rc.4**, and the reopen/renderer-crash and backend-crash desktop tests passed against the package binary.
+- Local Xvfb desktop runs recorded roughly **5–8 s** to the visible workspace and about **886–893 MiB** PSS (seven processes) across debug and extracted-package builds. These figures are not comparable to the installed 0.1.0 table above.
+
+Harness 0.3.0 serves a localized sign-in page (`#auth-card`) for unauthenticated
+requests instead of 0.2.x's plain-text 401 body. The shell recognizes both
+pages, so its existing bounded same-origin reload still sends WebKit's withheld
+Strict cookie and does not strand startup on a sign-in page whose launch token
+the user never sees. `scripts/smoke-desktop.mjs` rejects that page as a
+workspace. Installed-package checks and both-distribution CI runs are left to
+CI; the package was verified from an extracted installed layout rather than a
+system installation.
+
+The preceding **0.1.2 release-readiness changes** passed formatting, strict Clippy, and all
 **12 Rust tests**. Native tests additionally verify actual tray status across
 startup failure, normal startup, backend exit, restart, and renderer recovery.
 Existing draft preservation and all six reopening/recovery scenarios remain

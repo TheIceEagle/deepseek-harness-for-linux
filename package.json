@@ -1,6 +1,6 @@
 {
   "name": "deepseek-harness-tauri",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "An unofficial Ubuntu desktop shell for DeepSeek Harness",
   "scripts": {
@@ -9,6 +9,7 @@
     "build": "tauri build --bundles deb",
     "test:backend": "cargo test --manifest-path src-tauri/Cargo.toml --jobs 2",
     "test:runtime": "node scripts/smoke-backend.mjs",
+    "audit:runtime": "node scripts/audit-runtime.mjs",
     "test:desktop": "node scripts/smoke-desktop.mjs",
     "tauri": "tauri"
   },

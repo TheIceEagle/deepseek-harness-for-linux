@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const runtimeVersion = JSON.parse(await readFile(join(root, 'runtime/node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version;
 const profile = await mkdtemp(join(tmpdir(), 'harness-backend-smoke-'));
 const started = performance.now();
 const child = spawn(join(root, 'runtime/node'), [
@@ -70,7 +71,7 @@ try {
   process.kill(-child.pid, 'SIGTERM');
   const [exitCode] = await exited;
   assert.equal(exitCode, 0, 'Harness exits gracefully');
-  const report = { runtime: '0.2.1-rc.5', node: process.version, startupMs, loopbackOnly: true, credentialFreeArguments: true, authenticatedPage: page.status, script: script.status, gracefulExitCode: exitCode, shutdownMs: Math.round(performance.now() - stopStarted) };
+  const report = { runtime: runtimeVersion, node: process.version, startupMs, loopbackOnly: true, credentialFreeArguments: true, authenticatedPage: page.status, script: script.status, gracefulExitCode: exitCode, shutdownMs: Math.round(performance.now() - stopStarted) };
   await mkdir(join(root, 'artifacts'), { recursive: true });
   await writeFile(join(root, 'artifacts/backend-smoke.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report));

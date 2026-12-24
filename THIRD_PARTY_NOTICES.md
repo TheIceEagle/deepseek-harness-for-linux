@@ -2,7 +2,7 @@
 
 This repository contains the Rust/Tauri desktop shell and its startup interface.
 It uses the original [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-runtime through the pinned npm dependency `@deepseek-ai/dsh@0.2.1-rc.5`.
+runtime through the pinned npm dependency `@deepseek-ai/dsh@0.3.0-rc.4`.
 The upstream runtime is MIT licensed, copyright (c) 2026 DeepSeek. Its license
 text is included in [licenses/deepseek-harness-MIT.txt](licenses/deepseek-harness-MIT.txt).
 

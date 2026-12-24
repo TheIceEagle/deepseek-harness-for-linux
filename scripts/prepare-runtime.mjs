@@ -1,4 +1,5 @@
-import { access, chmod, copyFile, realpath } from 'node:fs/promises';
+import { access, chmod, copyFile, readFile, realpath } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -7,6 +8,14 @@ const runtime = join(root, 'runtime');
 await access(join(runtime, 'node_modules/@deepseek-ai/dsh/lib/bin.js')).catch(() => {
   throw new Error('Install the Harness runtime first: npm ci --prefix runtime');
 });
+const dsh = JSON.parse(await readFile(join(runtime, 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8'));
+const requiredNode = dsh.engines?.node;
+if (requiredNode) {
+  const require = createRequire(join(runtime, 'package.json'));
+  if (!require('semver').satisfies(process.versions.node, requiredNode)) {
+    throw new Error(`Node ${process.version} does not satisfy DeepSeek Harness ${dsh.version} (engines.node ${requiredNode}). Use a supported Node release, such as 26.15.1.`);
+  }
+}
 if (process.platform !== 'linux' || process.arch !== 'x64') {
   throw new Error('This package currently targets Linux x86_64. Prepare a matching Node runtime for other platforms.');
 }
@@ -22,4 +31,4 @@ if (source !== destination) {
   await copyFile(licenseSource, licenseDestination);
 }
 await chmod(destination, 0o755);
-console.log(`Prepared Node ${process.version}, its license notices, and DeepSeek Harness 0.2.1-rc.5 for Linux x86_64.`);
+console.log(`Prepared Node ${process.version}, its license notices, and DeepSeek Harness ${dsh.version} for Linux x86_64.`);

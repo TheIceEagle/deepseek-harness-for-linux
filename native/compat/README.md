@@ -11,9 +11,9 @@ chat or a WASM text extension.
 
 Use the existing Harness runtime directory containing
 `node_modules/@deepseek-ai/dsh/package.json`. Its version must be exactly
-**0.2.1-rc.5**. An installed original desktop app normally has this runtime under
+**0.3.0-rc.4**. An installed original desktop app normally has this runtime under
 `/usr/lib/DeepSeek Harness for Linux/runtime`. For a source checkout, prepare it
-with the repository's tested Node 26.10.0 / npm 12.1.0 toolchain:
+with the repository's tested Node 26.15.1 / npm 12.1.0 toolchain:
 
 ```sh
 npm ci --prefix runtime
@@ -48,13 +48,16 @@ creating it does not make an LLM request.
 For an actual upstream tool already present in that runtime, use:
 
 ```text
---plugin @deepseek-ai/dsh-tool-working-directory
+--plugin @deepseek-ai/dsh-tool-jobs
 ```
 
-This exports only `working_directory`, running through the real upstream Agent,
-Session, services and tool-execution pipeline. The unchanged
+This exports only the background-job tools (`job_output`, `job_list`,
+`job_kill`), running through the real upstream Agent, Session, services and
+tool-execution pipeline. The unchanged
 `@deepseek-ai/dsh-experimental-session-search` bundle is also covered by tests.
 Its session-search tools inspect the compatibility host's own session data.
+Harness 0.3.0 no longer ships `@deepseek-ai/dsh-tool-working-directory`; use
+`dsh-tool-jobs` or the session-search bundle for an initial check.
 
 ## Configuration and limits
 

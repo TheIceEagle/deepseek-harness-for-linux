@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdir, lstat, readdir, realpath, unlink, symlink, 
 import { join, resolve, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export const UPSTREAM_VERSION = '0.2.1-rc.5';
+export const UPSTREAM_VERSION = '0.3.0-rc.4';
 
 export function scrubEnvironment(environment, approvedNames = []) {
   if (!Array.isArray(approvedNames) || approvedNames.length > 32 || approvedNames.some(name =>
@@ -76,6 +76,7 @@ export async function loadCompatibility(options) {
     const importPackage = async name => import(pathToFileURL(require.resolve(name)).href);
     const boot = await importPackage('@deepseek-ai/dsh-app-boot');
     const { createLaunchEnvironmentSnapshot } = await importPackage('@deepseek-ai/dsh-launch-environment');
+    const { projectToolSchema } = await importPackage('@deepseek-ai/dsh-tools');
     const { runProfile } = await importPackage('@deepseek-ai/dsh/profile-boot');
     const dir = join(profile, 'profiles', 'native-compat');
     boot.initProfile(dir, ['@deepseek-ai/dsh-base']);
@@ -97,7 +98,11 @@ export async function loadCompatibility(options) {
     await symlink(pluginRoot, link, 'dir');
     const composition = boot.loadProfileDirectory('native-compat', dir, anchor, { userLayer: false });
     const entries = boot.composeEntries(composition.layers.map(layer => layer.patches));
-    const disable = entries.filter(entry => (entry.name?.startsWith('@deepseek-ai/dsh-tool-') && entry.id !== 'timeout-policy') || entry.name?.endsWith('/tools'))
+    // 0.3.0 ships the native tool-registry root as a plugin whose package name
+    // matches the tool-plugin prefix; disabling it leaves ctx.tools with no
+    // execution root. Keep that root and the timeout policy active.
+    const keepTools = new Set(['timeout-policy', 'tool-registry-native']);
+    const disable = entries.filter(entry => (entry.name?.startsWith('@deepseek-ai/dsh-tool-') && !keepTools.has(entry.id)) || entry.name?.endsWith('/tools'))
       .map(entry => ({ id: entry.id, disabled: true }));
     disable.push({ id: 'hmr', disabled: true }, { id: 'plugin-manager', disabled: true });
     await writeFile(composition.patchPath, JSON.stringify(disable) + '\n', { mode: 0o600 });
@@ -111,7 +116,7 @@ export async function loadCompatibility(options) {
     shutdown = instance.shutdown;
     const ctx = instance.ctx;
     if (!ctx.get('tools') || !ctx.get('agents')) throw new Error('Harness tool services did not start.');
-    const baseline = new Set(ctx.tools.schemas().map(tool => tool.name));
+    const baseline = new Set(ctx.tools.getAll().map(tool => tool.name));
     if (options.configFile && (await lstat(options.configFile)).size > 64 * 1024) throw new Error('Plugin configuration is too large.');
     const config = options.configFile ? JSON.parse(await readFile(options.configFile, 'utf8')) : undefined;
     if (manifest.dsh?.bundle) {
@@ -125,13 +130,21 @@ export async function loadCompatibility(options) {
       await fiber;
     }
     handle = await ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: process.cwd() } });
-    const schemas = () => ctx.tools.schemas(handle.agent).filter(tool => !baseline.has(tool.name));
+    const schemas = () => ctx.tools.getAll(handle.agent).filter(tool => !baseline.has(tool.name));
     const allowed = new Set(schemas().map(tool => tool.name));
     return {
-      schemas: () => schemas().filter(tool => allowed.has(tool.name)),
+      schemas: () => schemas().filter(tool => allowed.has(tool.name)).map(tool => projectToolSchema(tool, true)),
       async call(name, args, signal) {
         if (!allowed.has(name)) throw new Error('The tool is not provided by the selected plugin.');
-        return ctx.tools.execute({ callId: randomUUID(), name, arguments: args, agent: handle.agent, signal });
+        const callId = randomUUID();
+        const batch = await ctx.tools.execute({
+          calls: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args ?? {}) }],
+          signal,
+          agent: handle.agent,
+        });
+        const settled = batch.results.find(result => result.callId === callId);
+        if (!settled) throw new Error('The plugin tool call did not produce a result.');
+        return settled.result;
       },
       cleanup,
     };

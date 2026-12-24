@@ -40,7 +40,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--profile".to_owned(),
             profile.to_string_lossy().into_owned(),
             "--plugin".to_owned(),
-            "@deepseek-ai/dsh-tool-working-directory".to_owned(),
+            "@deepseek-ai/dsh-tool-jobs".to_owned(),
         ],
         cwd: Some(workspace.clone()),
         env_names: Vec::new(),
@@ -48,17 +48,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let client = McpClient::connect(&config, CancellationToken::new()).await?;
     assert!(client.is_connected(), "The real host must be connected.");
+    let mut names: Vec<&str> = client
+        .tools()
+        .iter()
+        .map(|tool| tool.original_name.as_str())
+        .collect();
+    names.sort_unstable();
     assert_eq!(
-        client.tools().len(),
-        1,
-        "Default Harness tools stay hidden."
+        names,
+        ["job_kill", "job_list", "job_output"],
+        "Only the selected plugin's tools are exposed."
     );
-    let tool = &client.tools()[0];
-    assert_eq!(tool.original_name, "working_directory");
+    let tool = client
+        .tools()
+        .iter()
+        .find(|tool| tool.original_name == "job_list")
+        .ok_or("The selected plugin must expose job_list.")?;
     let result = client
         .call(&tool.name, json!({}), CancellationToken::new())
         .await?;
-    assert_eq!(result, workspace.to_string_lossy());
+    assert_eq!(result, "(no background jobs)");
     assert!(profile.join("native-compat.json").is_file());
     client.close().await;
     assert!(

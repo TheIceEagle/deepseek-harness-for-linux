@@ -51,6 +51,12 @@ struct StartupInfo {
     startup_ms: u64,
 }
 
+/// In-page expression that recognizes an upstream unauthenticated document.
+/// Harness 0.2.x served a plain-text 401 body; 0.3.0 serves a localized sign-in
+/// page with `#auth-card`. Keep both markers so the cookie retry also works
+/// with an older runtime and with localized 0.3.x pages.
+pub(crate) const AUTH_PAGE_JS: &str = "document.body && (document.body.innerText.includes('dsh web authentication required;') || document.getElementById('auth-card') !== null || document.getElementById('token-form') !== null || document.getElementById('qr-pending') !== null)";
+
 fn bundled_page(url: &Url) -> bool {
     url.username().is_empty()
         && url.password().is_none()
@@ -314,9 +320,7 @@ fn main() {
         .on_page_load(|window, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {
                 let state = window.state::<AppState>();
-                if bundled_page(payload.url())
-                    && state.reopen_requested.load(Ordering::SeqCst)
-                {
+                if bundled_page(payload.url()) && state.reopen_requested.load(Ordering::SeqCst) {
                     // A reopen can arrive after the monitor queued this page,
                     // before its event listener existed. Replay that request
                     // after the bundled document has finished loading.
@@ -326,29 +330,34 @@ fn main() {
                     && payload.url().port() == Some(state.port.load(Ordering::SeqCst))
                 {
                     let loaded = window.clone();
-                    let _ = window.eval_with_callback(
-                        "Boolean(document.body && document.body.innerText.includes('dsh web authentication required;'))",
-                        move |result| {
-                            let state = loaded.state::<AppState>();
-                            if result.trim() == "true" {
-                                // WebKit withholds a Strict cookie on a redirect chain
-                                // initiated at tauri://localhost. A same-origin reload
-                                // uses it after that document has committed. Keep the
-                                // upstream cookie policy and bound this to one retry.
-                                if !state.auth_retried.swap(true, Ordering::SeqCst) {
-                                    let _ = loaded.eval("window.location.reload()");
-                                } else {
-                                    state.reopen_requested.store(false, Ordering::SeqCst);
-                                    let _ = loaded.navigate(Url::parse("tauri://localhost/index.html?recovery=auth").expect("static app URL"));
-                                }
+                    let probe = format!("Boolean({AUTH_PAGE_JS})");
+                    let _ = window.eval_with_callback(&probe, move |result| {
+                        let state = loaded.state::<AppState>();
+                        if result.trim() == "true" {
+                            // WebKit withholds a Strict cookie on a redirect chain
+                            // initiated at tauri://localhost. A same-origin reload
+                            // uses it after that document has committed. Keep the
+                            // upstream cookie policy and bound this to one retry.
+                            if !state.auth_retried.swap(true, Ordering::SeqCst) {
+                                let _ = loaded.eval("window.location.reload()");
                             } else {
-                                if !state.document_loaded.swap(true, Ordering::SeqCst) {
-                                    metric(&state, "workspace_document_loaded", state.launched.elapsed().as_millis());
-                                }
-                                recovery::probe_workspace(loaded.app_handle(), false);
+                                state.reopen_requested.store(false, Ordering::SeqCst);
+                                let _ = loaded.navigate(
+                                    Url::parse("tauri://localhost/index.html?recovery=auth")
+                                        .expect("static app URL"),
+                                );
                             }
-                        },
-                    );
+                        } else {
+                            if !state.document_loaded.swap(true, Ordering::SeqCst) {
+                                metric(
+                                    &state,
+                                    "workspace_document_loaded",
+                                    state.launched.elapsed().as_millis(),
+                                );
+                            }
+                            recovery::probe_workspace(loaded.app_handle(), false);
+                        }
+                    });
                 }
             }
         })

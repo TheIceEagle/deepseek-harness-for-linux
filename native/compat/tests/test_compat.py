@@ -108,13 +108,13 @@ class CompatibilityTests(unittest.TestCase):
         return host
 
     def test_unchanged_upstream_plugin_executes_through_real_session(self):
-        host = self.host(plugin="@deepseek-ai/dsh-tool-working-directory")
+        host = self.host(plugin="@deepseek-ai/dsh-tool-jobs")
         host.initialize()
         tools = host.rpc("tools/list")["result"]["tools"]
-        self.assertEqual([tool["name"] for tool in tools], ["working_directory"])
-        result = host.rpc("tools/call", {"name": "working_directory", "arguments": {}})["result"]
+        self.assertEqual({tool["name"] for tool in tools}, {"job_output", "job_list", "job_kill"})
+        result = host.rpc("tools/call", {"name": "job_list", "arguments": {}})["result"]
         self.assertFalse(result["isError"])
-        self.assertEqual(result["content"], [{"type": "text", "text": str(self.scratch / "workspace")}])
+        self.assertEqual(result["content"], [{"type": "text", "text": "(no background jobs)"}])
         denied = host.rpc("tools/call", {"name": "bash", "arguments": {}})["result"]
         self.assertTrue(denied["isError"])
         host.close()
@@ -127,11 +127,13 @@ class CompatibilityTests(unittest.TestCase):
         bundle = self.scratch / "bundle-only"
         bundle.mkdir()
         (bundle / "package.json").write_text(json.dumps({"name": "compat-tool-bundle", "version": "1.0.0", "dsh": {"bundle": {"patch": "cordis.patch.yml"}}}))
-        (bundle / "cordis.patch.yml").write_text(json.dumps([{"insert": [{"id": "selected-working-directory", "name": "@deepseek-ai/dsh-tool-working-directory"}]}]))
+        (bundle / "cordis.patch.yml").write_text(json.dumps([{"insert": [{"id": "selected-jobs", "name": "@deepseek-ai/dsh-tool-jobs"}]}]))
         host = self.host(plugin=bundle)
         host.initialize()
-        self.assertEqual([tool["name"] for tool in host.rpc("tools/list")["result"]["tools"]], ["working_directory"])
-        self.assertFalse(host.rpc("tools/call", {"name": "working_directory", "arguments": {}})["result"]["isError"])
+        self.assertEqual({tool["name"] for tool in host.rpc("tools/list")["result"]["tools"]}, {"job_output", "job_list", "job_kill"})
+        result = host.rpc("tools/call", {"name": "job_list", "arguments": {}})["result"]
+        self.assertFalse(result["isError"])
+        self.assertEqual(result["content"], [{"type": "text", "text": "(no background jobs)"}])
 
     def test_real_bundle_loads_its_existing_tools_without_default_roster(self):
         host = self.host(plugin="@deepseek-ai/dsh-experimental-session-search")

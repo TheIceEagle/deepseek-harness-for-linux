@@ -30,7 +30,7 @@ runs:
           python3-gi gir1.2-gtk-3.0
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
-        node-version: "26.10.0"
+        node-version: "26.15.1"
         cache: npm
         cache-dependency-path: |
           package-lock.json

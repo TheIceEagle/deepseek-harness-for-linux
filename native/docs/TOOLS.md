@@ -56,16 +56,20 @@ the native app does not automatically read profiles, tabs or cookies.
 
 Choose **Add JavaScript tool plugin**, supply the installed upstream runtime,
 an absolute plugin file/package-folder path, and optionally a settings file.
-The supported runtime is exactly `@deepseek-ai/dsh@0.2.1-rc.5`. An existing
+The supported runtime is exactly `@deepseek-ai/dsh@0.3.0-rc.4`. An existing
 Tauri installation normally supplies it at
 `/usr/lib/DeepSeek Harness for Linux/runtime`. A prepared source `runtime/`
 folder also works with a separately installed Node executable.
 
 A harmless first check is the existing plugin folder
-`/usr/lib/DeepSeek Harness for Linux/runtime/node_modules/@deepseek-ai/dsh-tool-working-directory`.
-After connecting, ask the model for the working directory and approve the call.
-The host inherits the app's working folder; use the general MCP connection form
-with an explicit Working folder if a tool requires another project directory.
+`/usr/lib/DeepSeek Harness for Linux/runtime/node_modules/@deepseek-ai/dsh-tool-jobs`.
+After connecting, ask the model to list background jobs and approve the call; it
+reports `(no background jobs)`. The host inherits the app's working folder; use
+the general MCP connection form with an explicit Working folder if a tool
+requires another project directory. Harness 0.3.0 no longer ships the former
+`@deepseek-ai/dsh-tool-working-directory` plugin; the
+`@deepseek-ai/dsh-experimental-session-search` bundle is another server-side
+example.
 
 The app ships both compatibility host modules beneath
 `/usr/share/deepseek-harness-native/compat/`. It launches the runtime's Node

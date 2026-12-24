@@ -104,7 +104,7 @@ try {
   } else {
     const workspaceVisible = async () => {
       try {
-        return await driver.executeScript("return location.hostname === '127.0.0.1' && document.title.includes('DeepSeek Harness') && !document.querySelector('#heading') && document.body.innerText.length > 100 && !document.body.innerText.includes('authentication required')");
+        return await driver.executeScript("return location.hostname === '127.0.0.1' && document.title.includes('DeepSeek Harness') && !document.querySelector('#heading') && document.body.innerText.length > 100 && !document.querySelector('#auth-card, #token-form, #qr-pending') && !document.body.innerText.includes('authentication required')");
       } catch { return false; } // The startup handoff replaces the document.
     };
     await driver.wait(workspaceVisible, 90000);
@@ -113,7 +113,7 @@ try {
     await delay(1500);
     await writeFile(join(artifacts, 'workspace.png'), await driver.takeScreenshot(), 'base64');
     const text = await driver.findElement(By.css('body')).getText();
-    assert.ok(text.length > 100 && !text.includes('authentication required'), 'The actual workspace rendered');
+    assert.ok(text.length > 100 && !text.includes('authentication required') && await driver.executeScript("return !document.querySelector('#auth-card, #token-form, #qr-pending')"), 'The actual workspace rendered');
     const title = await driver.getTitle();
     const denied = await driver.executeAsyncScript(`const done = arguments[arguments.length - 1]; if (!window.__TAURI__?.core?.invoke) done('denied'); else window.__TAURI__.core.invoke('start_backend').then(() => done('allowed')).catch(() => done('denied'));`);
     assert.equal(denied, 'denied', 'The hosted workspace has no desktop startup privileges');

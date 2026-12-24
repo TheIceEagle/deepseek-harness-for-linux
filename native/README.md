@@ -32,6 +32,12 @@ enter an API key for the current process. Alternatively, start the app with
 command-line argument or commit it to a configuration file. Credentials are not
 saved with conversations or settings.
 
+The default model name is `deepseek-flash`, the DeepSeek-V4.1-Flash catalog id
+used by the Harness 0.3.0 runtime. DeepSeek currently serves `deepseek-flash`
+with the DeepSeek-V4.1-Flash-1214 snapshot, so keep that model id unless the
+selected endpoint requires a different one. The model name is editable in
+Settings.
+
 Closing the native application ends its active request. A stopped or interrupted
 reply remains in the saved conversation with its status. The original Harness
 application's hide-to-tray behavior does not apply to this preview.
@@ -82,7 +88,7 @@ Python, or another language. Their runtime must already be installed; the native
 app does not install packages automatically.
 
 For an existing Harness tool plugin, choose **Add JavaScript tool plugin**.
-Select an installed Harness runtime pinned to `@deepseek-ai/dsh@0.2.1-rc.5`,
+Select an installed Harness runtime pinned to `@deepseek-ai/dsh@0.3.0-rc.4`,
 the plugin module or bundle folder, and an optional plugin settings file. This
 uses an optional Node/Cordis host with its own private profile. The native app
 ships the host code, but does not bundle Node or the upstream runtime.

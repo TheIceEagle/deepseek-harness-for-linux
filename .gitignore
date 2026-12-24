@@ -12,6 +12,7 @@ native/examples/*/plugin.wasm
 artifacts/
 *.log
 .impeccable/
+.codegraph/
 .env
 .env.*
 !.env.example
