@@ -23,15 +23,14 @@ they can be removed.
 
 Verified `.deb` packages and `SHA256SUMS` are published through
 [GitHub Releases](https://github.com/TheIceEagle/deepseek-harness-for-linux/releases)
-after the tagged build and installed-package checks pass. Until the first binary
-release is published, use the source build below.
+after the tagged build and installed-package checks pass.
 
 Download the installer and its checksum file into the same folder, verify the
-download, then install it. Adjust the version in the filename to match the release:
+download, then install it. Use the version of the release you downloaded:
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo apt install './DeepSeek Harness for Linux_0.2.0_amd64.deb'
+sudo apt install ./deepseek-harness-for-linux_VERSION_amd64.deb
 ```
 
 Open **DeepSeek Harness for Linux** from the applications menu. Installed packages

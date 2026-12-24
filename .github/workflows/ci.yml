@@ -101,7 +101,11 @@ jobs:
           set -- *.deb
           test "$#" -eq 1
           test -f "$1"
-          sha256sum -- *.deb > SHA256SUMS
+          # GitHub replaces the spaces in a release file's name, and then the
+          # name in SHA256SUMS would not match the downloaded file.
+          installer="deepseek-harness-for-linux_$(node -p "require('$GITHUB_WORKSPACE/package.json').version")_amd64.deb"
+          mv -- "$1" "$installer"
+          sha256sum -- "$installer" > SHA256SUMS
       - name: Retain the installer tested by this workflow
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
