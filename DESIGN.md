@@ -95,8 +95,10 @@ the action until it settles. Reduced motion keeps a static indicator.
 
 ### Buttons and actions
 
-Try again is the only owned page action. It uses a native button, solid primary
+Try again is the main page action. It uses a native button, solid primary
 color, distinct hover/pressed state, 44px minimum height and visible focus ring.
+Restart with plugins off stands beside it as an outlined button, with one line
+that says what it changes. Both appear only after a failure.
 The native tray provides Open DeepSeek Harness and Quit DeepSeek Harness. Closing a window hides
 it so tasks continue; quitting gracefully stops the owned backend. Reload workspace
 repairs the view while preserving a running backend. Opening the app again retries

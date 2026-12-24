@@ -7,6 +7,7 @@ import { By, Key } from 'selenium-webdriver';
 const providerId = 'harness-local-workflow';
 const modelId = 'harness-workflow';
 const bundleName = 'dsh-linux-smoke-plugin';
+const crashBundleName = 'dsh-linux-crash-plugin';
 const runtimeVersion = JSON.parse(await readFile(new URL('../runtime/package.json', import.meta.url), 'utf8')).dependencies['@deepseek-ai/dsh'];
 const streamPrompt = 'HARNESS_WORKFLOW_STREAM: exercise the local streaming fixture.';
 const toolPrompt = 'HARNESS_WORKFLOW_TOOLS: read the fixture and write its result.';
@@ -18,12 +19,20 @@ const cancelFirst = 'Harness local cancellation started';
 const fileContents = 'Harness desktop workflow fixture\n';
 const outputContents = 'Harness desktop write tool verified\n';
 
+async function writeBundle(folder, name, source) {
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'package.json'), `${JSON.stringify({ name, version: '1.0.0', type: 'module', main: './index.mjs', exports: { '.': './index.mjs' }, license: 'MIT', engines: { dsh: runtimeVersion }, dsh: { bundle: { patch: './cordis.patch.yml' } } }, null, 2)}\n`);
+  await writeFile(join(folder, 'index.mjs'), source);
+  await writeFile(join(folder, 'cordis.patch.yml'), `- insert:\n    - id: ${name}\n      name: ${name}\n`);
+}
+
 // The provider is the only stand-in. Session creation, streaming, tools,
 // cancellation, persistence and package management run through upstream Harness.
 export async function prepareWorkflow({ scratch, data, env }) {
   const profile = join(data, 'local.deepseek.harness-linux', 'harness');
   const workspace = join(scratch, 'Documents', 'deepseek-harness', 'default-workspace');
   const bundle = join(scratch, bundleName);
+  const crashBundle = join(scratch, crashBundleName);
   const hostTools = join(scratch, 'unavailable-host-tools');
   const hostToolMarker = join(scratch, 'host-tool-was-used');
   const stats = { requests: 0, toolCalls: [], cancellationStarted: false, cancellationDisconnected: false };
@@ -117,7 +126,6 @@ export async function prepareWorkflow({ scratch, data, env }) {
   try {
     await mkdir(profile, { recursive: true });
     await mkdir(workspace, { recursive: true });
-    await mkdir(bundle, { recursive: true });
     await mkdir(hostTools, { recursive: true });
     for (const tool of ['node', 'pnpm']) {
       const path = join(hostTools, tool);
@@ -126,9 +134,8 @@ export async function prepareWorkflow({ scratch, data, env }) {
     }
     env.PATH = `${hostTools}:${env.PATH ?? '/usr/bin:/bin'}`;
     await writeFile(join(workspace, 'fixture.txt'), fileContents);
-    await writeFile(join(bundle, 'package.json'), `${JSON.stringify({ name: bundleName, version: '1.0.0', type: 'module', main: './index.mjs', exports: { '.': './index.mjs' }, license: 'MIT', engines: { dsh: runtimeVersion }, dsh: { bundle: { patch: './cordis.patch.yml' } } }, null, 2)}\n`);
-    await writeFile(join(bundle, 'index.mjs'), 'export function apply() {}\n');
-    await writeFile(join(bundle, 'cordis.patch.yml'), `- insert:\n    - id: linux-smoke-plugin\n      name: ${bundleName}\n`);
+    await writeBundle(bundle, bundleName, 'export function apply() {}\n');
+    await writeBundle(crashBundle, crashBundleName, "export function apply() { setTimeout(() => { throw new Error('fixture plugin crash'); }, 3000); }\n");
     await writeFile(join(profile, 'cordis.patch.yml'), `- id: llm-deepseek\n  disabled: true\n- id: llm-deepseek-account\n  disabled: true\n- id: session-title-llm\n  disabled: true\n- id: agent-default-model\n  config:\n    provider: ${providerId}\n    model: ${modelId}\n- id: llm-pi-ai\n  config:\n    providers:\n      ${providerId}:\n        displayName: Local workflow fixture\n        api: openai-completions\n        baseURL: http://127.0.0.1:${address.port}/v1\n        headers:\n          Authorization: Bearer harness-local-fixture\n        retryPolicy:\n          mode: normal\n          maxRetries: 0\n        models:\n          - id: ${modelId}\n            name: Local workflow fixture\n            contextWindow: 32768\n            maxTokens: 4096\n`);
     // Fresh package-manager state, independent of the developer's npm/pnpm config.
     env.NPM_CONFIG_USERCONFIG = join(scratch, 'npmrc');
@@ -140,7 +147,7 @@ export async function prepareWorkflow({ scratch, data, env }) {
     throw error;
   }
   return {
-    async run(driver, { restartBackend } = {}) {
+    async run(driver, { restartBackend, restartWithPluginsOff } = {}) {
       await driver.manage().setTimeouts({ script: 120000 });
       const rpc = async (endpoint, args = {}) => {
         const result = await driver.executeAsyncScript(`
@@ -240,13 +247,25 @@ export async function prepareWorkflow({ scratch, data, env }) {
       const removed = await rpc('pluginManager/removeBundle', { name: bundleName });
       assert.equal(removed.application, 'applied', 'The harmless bundle removes without restarting');
       assert.equal((await rpc('pluginManager/listBundles')).some(item => item.name === bundleName && item.installed), false, 'The fixture bundle is absent after removal');
+      let pluginsOff = 'not run';
+      if (restartWithPluginsOff) {
+        console.log('Testing recovery from a plugin that stops the workspace.');
+        const crashing = await rpc('pluginManager/installBundle', { spec: crashBundle, options: { enabled: true, saveExact: true } });
+        assert.equal(crashing.application, 'applied', 'The crashing bundle activates first');
+        await restartWithPluginsOff();
+        const settled = await rpc('pluginManager/listBundles');
+        assert.ok(settled.some(item => item.name === crashBundleName && item.installed && !item.enabled), 'The crashing plugin stays installed but is off');
+        assert.ok((await readFile(join(profile, 'profiles/web/cordis.patch.yml'), 'utf8')).includes('welcomeNoticeVersion'), 'The user settings are kept');
+        await openSavedSession(sessionId);
+        pluginsOff = 'passed';
+      }
       assert.equal(await readFile(hostToolMarker, 'utf8').catch(error => {
         if (error.code === 'ENOENT') return null;
         throw error;
       }), null, 'The installed app uses bundled Node and pnpm instead of host developer tools');
       assert.deepEqual(failures, [], 'The local provider had no protocol or fixture failures');
       await driver.manage().setTimeouts({ script: 10000 });
-      return { provider: 'loopback OpenAI-compatible fixture; no paid model request', uiSendAndStreaming: 'passed', uiCancellation: 'passed', filesystemReadWrite: 'passed', savedSessionReload: 'passed', savedSessionBackendRestart: restartBackend ? 'passed' : 'not run', localPluginInstallActivateRemove: 'passed', providerRequests: stats.requests };
+      return { provider: 'loopback OpenAI-compatible fixture; no paid model request', uiSendAndStreaming: 'passed', uiCancellation: 'passed', filesystemReadWrite: 'passed', savedSessionReload: 'passed', savedSessionBackendRestart: restartBackend ? 'passed' : 'not run', localPluginInstallActivateRemove: 'passed', restartWithPluginsOff: pluginsOff, providerRequests: stats.requests };
     },
     async close() {
       finishStreaming?.();

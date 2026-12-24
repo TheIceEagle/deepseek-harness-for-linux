@@ -175,6 +175,13 @@ manager. Plugins fetched from Git or requiring native compilation can still
 need Git or build tools installed separately. Harness's existing plugin and
 dependency-script approval rules remain in effect.
 
+If the workspace keeps stopping, choose **Restart with plugins off** on the
+recovery page. It switches off every plugin and keeps your chats, sign-in and
+installed packages; switch plugins on again on the **Plugins** page. Your settings
+stay too, unless that file is unreadable or adds plugins itself. Then it is moved
+to a `.bak` file in `~/.local/share/local.deepseek.harness-linux/harness/profiles/web/`,
+beside a copy of the previous plugin list.
+
 Closing the window hides the application and keeps its backend running. Reopen it from the tray; choose **Quit DeepSeek Harness** to stop the backend and exit. Quitting interrupts active work.
 
 The tray's read-only status shows **Workspace running** or **Workspace stopped**.

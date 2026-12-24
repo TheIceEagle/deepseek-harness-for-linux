@@ -38,7 +38,7 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Test the runtime update command
+      - name: Test the runtime and plugin scripts
         run: npm run test:scripts
       - name: Run the authenticated backend smoke test
         run: npm run test:runtime

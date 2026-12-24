@@ -75,42 +75,10 @@ impl Backend {
         }
         self.stop();
 
-        let node = self.runtime_dir.join("node");
-        let entry = self.runtime_dir.join("launch.mjs");
-        let upstream = self
-            .runtime_dir
-            .join("node_modules/@deepseek-ai/dsh/lib/bin.js");
-        let pnpm = self.runtime_dir.join("node_modules/pnpm/bin/pnpm.mjs");
-        if !node.is_file() || !entry.is_file() || !upstream.is_file() || !pnpm.is_file() {
-            return Err("The bundled Harness runtime is missing. Prepare the runtime and rebuild the application.".into());
-        }
-
-        // Node-based tools and plugin lifecycle scripts must resolve the shipped
-        // Node even when the user has no developer tools installed. This changes
-        // only the owned backend's environment, never the desktop session PATH.
-        let mut paths = vec![self.runtime_dir.clone()];
-        if let Some(path) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&path));
-        }
-        let path = std::env::join_paths(paths)
-            .map_err(|_| "The bundled runtime path cannot be used to start Harness.".to_string())?;
-
-        let home = self.data_dir.join("harness");
-        for directory in [&self.data_dir, &home] {
-            fs::create_dir_all(directory)
-                .and_then(|()| fs::set_permissions(directory, fs::Permissions::from_mode(0o700)))
-                .map_err(|_| {
-                    "The application cannot create its private data folder.".to_string()
-                })?;
-        }
+        let mut command = self.runtime_command("launch.mjs")?;
         let started = Instant::now();
-        let mut command = Command::new(node);
         command
-            .arg(entry)
             .args(["web", "--no-open", "--host", "127.0.0.1", "--port", "0"])
-            .env("DSH_HOME", &home)
-            .env("PATH", path)
-            .current_dir(&self.data_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -198,6 +166,65 @@ impl Backend {
             self.stop();
         }
         result
+    }
+
+    /// Stop the workspace and switch off the plugins the user added to it.
+    pub fn turn_plugins_off(&mut self) -> Result<(), String> {
+        self.stop();
+        let finished = self
+            .runtime_command("plugins-off.mjs")?
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if !finished.is_ok_and(|status| status.success()) {
+            self.log("Plugins could not be switched off.");
+            return Err("The plugins could not be switched off. Try again.".into());
+        }
+        self.log("Plugins switched off.");
+        Ok(())
+    }
+
+    /// Prepare one of our runtime scripts to run with the bundled Node.
+    fn runtime_command(&self, script: &str) -> Result<Command, String> {
+        let node = self.runtime_dir.join("node");
+        let entry = self.runtime_dir.join(script);
+        let upstream = self
+            .runtime_dir
+            .join("node_modules/@deepseek-ai/dsh/lib/bin.js");
+        let pnpm = self.runtime_dir.join("node_modules/pnpm/bin/pnpm.mjs");
+        if [&node, &entry, &upstream, &pnpm]
+            .iter()
+            .any(|file| !file.is_file())
+        {
+            return Err("The bundled Harness runtime is missing. Prepare the runtime and rebuild the application.".into());
+        }
+
+        // Node-based tools and plugin lifecycle scripts must resolve the shipped
+        // Node even when the user has no developer tools installed. This changes
+        // only the owned backend's environment, never the desktop session PATH.
+        let mut paths = vec![self.runtime_dir.clone()];
+        if let Some(path) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&path));
+        }
+        let path = std::env::join_paths(paths)
+            .map_err(|_| "The bundled runtime path cannot be used to start Harness.".to_string())?;
+
+        let home = self.data_dir.join("harness");
+        for directory in [&self.data_dir, &home] {
+            fs::create_dir_all(directory)
+                .and_then(|()| fs::set_permissions(directory, fs::Permissions::from_mode(0o700)))
+                .map_err(|_| {
+                    "The application cannot create its private data folder.".to_string()
+                })?;
+        }
+        let mut command = Command::new(node);
+        command
+            .arg(entry)
+            .env("DSH_HOME", &home)
+            .env("PATH", path)
+            .current_dir(&self.data_dir);
+        Ok(command)
     }
 
     pub fn is_running(&mut self) -> bool {
@@ -379,6 +406,7 @@ mod tests {
             fs::create_dir_all(runtime.join("node_modules/pnpm/bin")).unwrap();
             fs::write(runtime.join("node_modules/pnpm/bin/pnpm.mjs"), "").unwrap();
             fs::write(runtime.join("launch.mjs"), "").unwrap();
+            fs::write(runtime.join("plugins-off.mjs"), "").unwrap();
             let node = runtime.join("node");
             fs::write(&node, format!("#!/bin/sh\n{script}\n")).unwrap();
             fs::set_permissions(&node, fs::Permissions::from_mode(0o700)).unwrap();
@@ -486,6 +514,21 @@ mod tests {
             Err(message) => assert!(message.contains("runtime is missing")),
             Ok(_) => panic!("incomplete runtime unexpectedly started"),
         }
+    }
+
+    #[test]
+    fn turning_plugins_off_stops_the_workspace_and_reports_failure() {
+        let mut fixture = Fixture::new(
+            "case \"$1\" in\n*/plugins-off.mjs) test -e \"$DSH_HOME/fail\" && exit 1; echo off > \"$DSH_HOME/plugins\"; exit 0;;\nesac\necho 'dsh web: http://127.0.0.1:3081/?token=plugins-fixture'\nsleep 60",
+        );
+        fixture.backend.start().unwrap();
+        fixture.backend.turn_plugins_off().unwrap();
+        assert!(!fixture.backend.is_running());
+        let home = fixture.path.join("data/harness");
+        assert_eq!(fs::read_to_string(home.join("plugins")).unwrap(), "off\n");
+        fs::write(home.join("fail"), "").unwrap();
+        assert!(fixture.backend.turn_plugins_off().is_err());
+        assert!(fixture.backend.start().is_ok());
     }
 
     #[test]

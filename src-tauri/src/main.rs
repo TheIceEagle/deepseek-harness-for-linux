@@ -122,14 +122,18 @@ fn metric(state: &AppState, phase: &str, milliseconds: u128) {
 async fn start_backend(
     window: WebviewWindow,
     state: State<'_, AppState>,
+    plugins_off: bool,
 ) -> Result<StartupInfo, String> {
     require_startup_page(&window)?;
     let backend = Arc::clone(&state.backend);
     let result = tauri::async_runtime::spawn_blocking(move || {
-        backend
+        let mut backend = backend
             .lock()
-            .map_err(|_| "The workspace process is unavailable. Restart the app.".to_string())?
-            .start()
+            .map_err(|_| "The workspace process is unavailable. Restart the app.".to_string())?;
+        if plugins_off {
+            backend.turn_plugins_off()?;
+        }
+        backend.start()
     })
     .await
     .map_err(|_| "The workspace process could not start. Try again.".to_string())

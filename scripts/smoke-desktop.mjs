@@ -164,7 +164,23 @@ try {
         await assertTrayStatus('Workspace running');
         assert.notEqual(await latestBackendPid(), backendPid, 'Persistence is checked against a new backend process');
       };
-      const workflowReport = await workflow.run(driver, { restartBackend, workspaceVisible });
+      const restartWithPluginsOff = async () => {
+        const recovered = async () => {
+          try {
+            return await driver.executeScript("const button = document.querySelector('#plugins-off'); return location.hostname !== '127.0.0.1' && Boolean(button && !button.disabled && button.checkVisibility())");
+          } catch { return false; }
+        };
+        await driver.wait(recovered, 20000, 'A crashing plugin leads to the recovery page');
+        // Trying again starts the same plugin, so the workspace stops again.
+        await driver.findElement(By.id('retry')).click();
+        await driver.wait(async () => !await recovered(), 10000, 'Trying again starts the workspace');
+        await driver.wait(recovered, 60000, 'The crashing plugin stops the workspace again');
+        await writeFile(join(artifacts, 'plugins-off.png'), await driver.takeScreenshot(), 'base64');
+        await driver.findElement(By.id('plugins-off')).click();
+        await driver.wait(workspaceVisible, 60000, 'The workspace opens with plugins off');
+        await assertTrayStatus('Workspace running');
+      };
+      const workflowReport = await workflow.run(driver, { restartBackend, restartWithPluginsOff });
       await writeFile(join(artifacts, 'desktop-workflow.json'), `${JSON.stringify(workflowReport, null, 2)}\n`);
       console.log(JSON.stringify(workflowReport));
     }
