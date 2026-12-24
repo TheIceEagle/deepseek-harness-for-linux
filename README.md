@@ -4,7 +4,15 @@
 
 An Ubuntu desktop shell for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), using Rust and Tauri. It starts the original Harness Web backend and displays its original interface in a desktop window. The agent, models, tools, settings, and conversation UI stay upstream.
 
-The npm runtime is pinned to **`@deepseek-ai/dsh@0.2.1-rc.5`**. This project is independent of DeepSeek's official desktop distribution. Four transitive dependencies are overridden to patched versions: `undici@8.12.2`, `zod@4.6.7`, `fflate@0.8.3`, and `@modelcontextprotocol/client@2.3.0`.
+A separate [native Rust client preview](native/README.md) is being developed in
+`native/`: GTK4 interface, Rust streaming backend, private conversation storage,
+WASM extensions, and local MCP tool connections. Normal chat and WASM commands
+run without Node or a WebView. An optional Node/Cordis host supports existing
+server-side JavaScript tool plugins. Native conversations and the agent loop
+remain separate from upstream Harness; React panels and upstream agent hooks
+are not native plugin interfaces. See the [tool setup guide](native/docs/TOOLS.md).
+
+The desktop package bundles one pinned `@deepseek-ai/dsh` release, named in [runtime/package.json](runtime/package.json), and one Node.js release, named in [.node-version](.node-version). This project is independent of DeepSeek's official desktop distribution. Some transitive dependencies are overridden to reviewed patched versions.
 
 The desktop shell is [MIT licensed](LICENSE). See
 [third-party notices](THIRD_PARTY_NOTICES.md) for upstream attribution.
@@ -23,7 +31,7 @@ download, then install it. Adjust the version in the filename to match the relea
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo apt install './DeepSeek Harness for Linux_0.1.2_amd64.deb'
+sudo apt install './DeepSeek Harness for Linux_0.2.0_amd64.deb'
 ```
 
 Open **DeepSeek Harness for Linux** from the applications menu. Installed packages
@@ -36,12 +44,15 @@ Target: **updated Ubuntu 24.04 LTS and 26.04, Linux x86_64**. CI builds the
 installer on 24.04 and checks the same package on both versions, avoiding a
 dependency on the newer distribution's build libraries.
 
-The tested build toolchain is **Node.js 26.10.0, npm 12.1.0, and Rust 1.93.1**
-with the `rustfmt` and `clippy` components. Install Rust using
+The tested build toolchain is **npm 12.1.0, Rust 1.93.1** with the `rustfmt` and
+`clippy` components, and the Node.js release in [.node-version](.node-version).
+Build preparation downloads that official Node build from nodejs.org, checks its
+published checksum, and bundles it with its license notices, so another Node 26
+release on your computer can run the build. Install Rust using
 [rustup](https://rustup.rs/); Ubuntu 24.04's default Rust packages are older than
-this toolchain. Use an official Node.js distribution that includes its `LICENSE`
-file: preparation bundles the executable and its complete third-party notices.
-npm 12.1.0 enforces the runtime's existing native install-script allowlist.
+this toolchain. Node 26 ships npm 11; install npm 12.1.0
+(`npm install --global npm@12.1.0`) so the runtime's native install-script
+allowlist is enforced.
 
 Install the Ubuntu build libraries:
 
@@ -58,7 +69,11 @@ uses WebKitGTK **2.52.6**; older WebKit versions are untested. Native GUI checks
 under Xvfb with a fresh profile and no model request. They do not establish GPU
 or Wayland compatibility for every desktop environment.
 
-| OS | Current verification |
+The table records the last completed CI verification, which used the previous
+0.2.1-rc.5 runtime. The 0.2.0 runtime checks in [Validation](#validation) were
+run locally on Ubuntu 26.04.1; CI runs the rebuilt package on both versions.
+
+| OS | Recorded verification (0.2.1-rc.5 CI) |
 | --- | --- |
 | Ubuntu 24.04.5 LTS x86_64 | Clean source build, 12 Rust tests, backend and all native recovery/tray checks; isolated Docker/Xvfb environment |
 | Ubuntu 26.04.1 x86_64 | Local source build, 12 Rust tests, backend and all native recovery/tray checks; Xvfb environment |
@@ -95,18 +110,62 @@ To create the Ubuntu installer:
 npm run build
 ```
 
-The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the current installer is approximately **176 MiB**. Build preparation copies the current Node executable into the runtime; use a Node installation suitable for the target machine. The package includes Node and the installed Harness dependencies, so an installed application does not need a separate Node installation.
+The `.deb` is written under `src-tauri/target/release/bundle/deb/`; the 0.2.0 installer is approximately **280 MiB**. The package includes Node and the installed Harness dependencies, so an installed application does not need a separate Node installation.
 
 Install the generated package with Ubuntu's package installer, then open **DeepSeek Harness for Linux** from the applications menu.
 
 The renamed package replaces the earlier **Harness for Linux** installation. Its
 application identifier and saved-profile location remain the same.
 
+## Update the bundled runtime
+
+One command moves Harness to the release behind upstream's `latest` npm tag and
+Node to the newest build of its pinned major release:
+
+```sh
+npm run update:runtime
+```
+
+It changes every pinned version, resolves the runtime lockfile again, installs
+the result, and runs the dependency audit, the backend check and the JavaScript
+plugin checks. Add `-- next`, `-- alpha` or an exact version to try another
+release, or `-- --if-newer` to change nothing when both are current. New
+third-party install scripts stay blocked until you review them and add them to
+`allowScripts` in `runtime/package.json`.
+
+The **Runtime updates** workflow runs the same command every day. It opens a pull
+request for a new `latest` release and starts its checks; nothing merges by
+itself. It also tries the `next` and `alpha` releases, so a failed run warns you
+before such a change reaches `latest`. Opening pull requests needs **Settings →
+Actions → General → Allow GitHub Actions to create and approve pull requests**.
+
+The **Runtime audit** workflow checks the runtime for advisories every day, for
+every runtime change, and before a release. It does not block other changes.
+
+## Publish a release
+
+From an up-to-date `main` with no uncommitted changes:
+
+```sh
+npm version patch
+git push --follow-tags
+```
+
+`npm version` changes the app version, commits it and creates the matching tag.
+The tag builds the installer, repeats all checks on both Ubuntu versions, and
+publishes the tested file with its checksum.
+
 ## Using the app
 
 The launcher starts Harness on a dynamically assigned loopback port and waits for its authenticated startup URL before opening the workspace. The service is bound to `127.0.0.1`.
 
 Enter your API key in the **original Harness interface**, under **Settings → Models**, when prompted. Do not paste it into this development chat. Model access and usage charges follow your provider account.
+
+### DeepSeek models
+
+Model selection stays in the original Harness interface under **Settings → Models**; the Rust shell does not keep its own model list. The bundled runtime knows `deepseek-flash`, the default, and `deepseek-v4-pro`. DeepSeek serves its newest snapshot under each ID, so such an update needs no change here.
+
+A model with a **new ID** can need a newer runtime. Harness reads DeepSeek's model list, but hides a listed model it does not know, and refuses one that asks for a newer Harness version. When a new model is missing, [update the bundled runtime](#update-the-bundled-runtime) first.
 
 Closing the window hides the application and keeps its backend running. Reopen it from the tray; choose **Quit DeepSeek Harness** to stop the backend and exit. Quitting interrupts active work.
 
@@ -162,13 +221,39 @@ This application provides the **Web profile's capabilities**. Features implement
 - The Web sidebar browser is disabled by default and uses an iframe when enabled. Some sites refuse embedding; it does not inherit Electron's embedded browser behavior.
 - Electron's native file dragging, embedded account pages, and desktop-specific integrations do not automatically carry over.
 - This shell has no official DeepSeek desktop updater. Runtime upgrades require an explicit dependency update, verification, and a new build.
+- Third-party Harness plugins must declare compatibility with 0.3.0. Incompatible installed plugins are skipped with a warning; update them through the plugin manager before or after upgrading.
 - Model requests and plugin installation are not exercised by the current smoke tests. The package includes Node but does not bundle pnpm.
 
 References: [Harness Web flags, authentication, and readiness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/web-app/README.md), [default workspace policy](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/workspace-controller/README.md#first-use-workspace), [Web and Electron browser differences](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-sidebar-browser/README.md), [official desktop architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md). Upstream's current documentation may describe changes newer than the pinned runtime.
 
 ## Validation
 
-The **0.1.2 release-readiness changes** pass formatting, strict Clippy, and all
+The **0.2.0 runtime upgrade** bundles DeepSeek Harness 0.3.0-rc.4 and Node.js
+26.15.1. Local checks on Ubuntu 26.04.1 (WebKitGTK 2.52.6, Rust 1.93.1) passed:
+
+- `cargo test --manifest-path src-tauri/Cargo.toml --locked`: **12 passed**.
+- `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`: passed.
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings`: passed.
+- `npm run audit:runtime`: **4 vulnerable packages / 22 advisory findings**, all explicitly allowlisted node-tar findings; **no unallowlisted advisories**. Raw `npm audit` still exits nonzero for the upstream `tar@7.5.24` range documented in [runtime/DEPENDENCIES.md](runtime/DEPENDENCIES.md).
+- `npm run test:runtime`: runtime **0.3.0-rc.4**, Node **v26.15.1**, startup **4,141 ms**, authenticated HTML and application script **200**, graceful exit **0**, shutdown **373 ms**. The report is `artifacts/backend-smoke.json`.
+- Model catalog: resolving the installed adapter's defaults returned `deepseek-flash` (DeepSeek-V4.1-Flash, text and image, 1,048,576-token context) and `deepseek-v4-pro` (DeepSeek-V4-Pro, text only, 1,048,576-token context); `deepseek-flash` is the default. No model request was made.
+- Profile reuse: a profile initialized by the old 0.2.1-rc.5 runtime opened twice under 0.3.0-rc.4 (page and script **200**, graceful exit **0**).
+- `HARNESS_TEST_REOPEN=1 HARNESS_TEST_WEBKIT_CRASH=1 npm run test:desktop`: passed, including the startup sign-in handoff (which failed before the 0.3.0 auth-page detection fix), draft preservation, stale-loading and blank-renderer recovery, stopped-backend and immediate-reopen recovery, WebKit renderer crash recovery, and tray status.
+- `HARNESS_TEST_FAILURE=1 npm run test:desktop` and `HARNESS_TEST_CRASH=1 npm run test:desktop`: passed.
+- `python3 native/compat/tests/test_compat.py`: **13 passed**. The Rust `harness-native-mcp` compatibility example ran against the upgraded runtime: `Rust MCP and unchanged Harness JavaScript tool interoperability passed.`
+- `CARGO_BUILD_JOBS=4 npm run build`: produced `DeepSeek Harness for Linux_0.2.0_amd64.deb` (**280.12 MiB**). The extracted package layout contains Node **v26.15.1** and Harness **0.3.0-rc.4**, and the reopen/renderer-crash and backend-crash desktop tests passed against the package binary.
+- Local Xvfb desktop runs recorded roughly **5–8 s** to the visible workspace and about **886–893 MiB** PSS (seven processes) across debug and extracted-package builds. These figures are not comparable to the installed 0.1.0 table above.
+
+Harness 0.3.0 serves a localized sign-in page (`#auth-card`) for unauthenticated
+requests instead of 0.2.x's plain-text 401 body. The shell recognizes both
+pages, so its existing bounded same-origin reload still sends WebKit's withheld
+Strict cookie and does not strand startup on a sign-in page whose launch token
+the user never sees. `scripts/smoke-desktop.mjs` rejects that page as a
+workspace. Installed-package checks and both-distribution CI runs are left to
+CI; the package was verified from an extracted installed layout rather than a
+system installation.
+
+The preceding **0.1.2 release-readiness changes** passed formatting, strict Clippy, and all
 **12 Rust tests**. Native tests additionally verify actual tray status across
 startup failure, normal startup, backend exit, restart, and renderer recovery.
 Existing draft preservation and all six reopening/recovery scenarios remain
@@ -180,8 +265,8 @@ the hosted workspace remains unable to invoke desktop startup commands.
 Normal push/PR CI tests the pinned runtime on both supported Ubuntu versions.
 Tagged release builds must pass that CI, the package version/tag consistency
 check, and installation/recovery checks before the existing tested artifact is
-published with `SHA256SUMS`. There is no automatic merge or upstream-version
-activation.
+published with `SHA256SUMS`. New runtime
+releases are proposed as pull requests; nothing merges automatically.
 
 The **0.1.1 recovery changes** have passed the following development checks:
 

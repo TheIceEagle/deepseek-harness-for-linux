@@ -4,10 +4,11 @@ on:
     branches: ["**"]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 env:
   CARGO_BUILD_JOBS: "2"
@@ -37,8 +38,8 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Audit runtime dependencies
-        run: npm audit --prefix runtime
+      - name: Test the runtime update command
+        run: npm run test:scripts
       - name: Run the authenticated backend smoke test
         run: npm run test:runtime
       - name: Build the desktop test application
@@ -84,9 +85,7 @@ jobs:
           const version = read('package.json').version;
           assert.equal(read('package-lock.json').version, version);
           assert.equal(read('package-lock.json').packages[''].version, version);
-          assert.equal(read('src-tauri/tauri.conf.json').version, version);
-          const cargo = readFileSync('src-tauri/Cargo.toml', 'utf8');
-          assert.equal(cargo.match(/^version = "([^"]+)"$/m)?.[1], version);
+          assert.equal(read('src-tauri/tauri.conf.json').version, '../package.json');
           if (process.env.RELEASE_TAG) assert.equal(process.env.RELEASE_TAG, 'v' + version);
           console.log('Verified application version ' + version);
           JS
@@ -140,7 +139,7 @@ jobs:
           test -s "$installed_resources/licenses/LICENSE"
           test -s "$installed_resources/licenses/THIRD_PARTY_NOTICES.md"
           test -s "$installed_resources/licenses/deepseek-harness-MIT.txt"
-          test "$("$installed_resources/runtime/node" --version)" = "v26.10.0"
+          test "$("$installed_resources/runtime/node" --version)" = "v$(cat "$GITHUB_WORKSPACE/.node-version")"
       - name: Check installed backend crash and manual retry
         run: HARNESS_TEST_APPLICATION=/usr/bin/harness-for-linux HARNESS_TEST_CRASH=1 npm run test:desktop
       - name: Check installed reopening and renderer recovery

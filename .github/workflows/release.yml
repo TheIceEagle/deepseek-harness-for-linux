@@ -11,9 +11,12 @@ jobs:
   verify:
     name: Verify the tagged source and installer
     uses: ./.github/workflows/ci.yml
+  audit:
+    name: Audit the bundled runtime
+    uses: ./.github/workflows/audit.yml
   publish:
     name: Publish the verified installer
-    needs: verify
+    needs: [verify, audit]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

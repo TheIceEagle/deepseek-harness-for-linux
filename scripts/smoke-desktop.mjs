@@ -104,7 +104,7 @@ try {
   } else {
     const workspaceVisible = async () => {
       try {
-        return await driver.executeScript("return location.hostname === '127.0.0.1' && document.title.includes('DeepSeek Harness') && !document.querySelector('#heading') && document.body.innerText.length > 100 && !document.body.innerText.includes('authentication required')");
+        return await driver.executeScript("return location.hostname === '127.0.0.1' && document.title.includes('DeepSeek Harness') && !document.querySelector('#heading') && document.body.innerText.length > 100 && !document.querySelector('#auth-card, #token-form, #qr-pending') && !document.body.innerText.includes('authentication required')");
       } catch { return false; } // The startup handoff replaces the document.
     };
     await driver.wait(workspaceVisible, 90000);
@@ -113,7 +113,7 @@ try {
     await delay(1500);
     await writeFile(join(artifacts, 'workspace.png'), await driver.takeScreenshot(), 'base64');
     const text = await driver.findElement(By.css('body')).getText();
-    assert.ok(text.length > 100 && !text.includes('authentication required'), 'The actual workspace rendered');
+    assert.ok(text.length > 100 && !text.includes('authentication required') && await driver.executeScript("return !document.querySelector('#auth-card, #token-form, #qr-pending')"), 'The actual workspace rendered');
     const title = await driver.getTitle();
     const denied = await driver.executeAsyncScript(`const done = arguments[arguments.length - 1]; if (!window.__TAURI__?.core?.invoke) done('denied'); else window.__TAURI__.core.invoke('start_backend').then(() => done('allowed')).catch(() => done('denied'));`);
     assert.equal(denied, 'denied', 'The hosted workspace has no desktop startup privileges');
@@ -194,7 +194,13 @@ try {
         } catch { return false; }
       }, 15000, 'Reopening must recover a stale loading screen');
       assert.equal(await latestBackendPid(), originalBackendPid, 'Loading recovery must preserve the running workspace');
-      await driver.executeScript('document.body.replaceChildren();');
+      // Upstream can still add a dialog to the body while it finishes mounting.
+      // Keep the page empty until reopening replaces this document.
+      await driver.executeScript(`
+        const blank = () => { if (document.body.childElementCount > 0) document.body.replaceChildren(); };
+        new MutationObserver(blank).observe(document.body, { childList: true });
+        blank();
+      `);
       assert.equal(await workspaceVisible(), false, 'The renderer is blank before reopening');
       await writeFile(join(artifacts, 'reopen-blank.png'), await driver.takeScreenshot(), 'base64');
       await reopen();

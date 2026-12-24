@@ -1,6 +1,6 @@
 //! Recover the desktop view without interrupting a healthy Harness process.
 
-use super::{bundled_page, metric, AppState};
+use super::{bundled_page, metric, AppState, AUTH_PAGE_JS};
 use std::{
     sync::{atomic::Ordering, mpsc},
     time::{Duration, Instant},
@@ -12,17 +12,21 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const REOPEN_LOADING_GRACE: Duration = Duration::from_secs(15);
 const FRONTEND_DEADLINE: Duration = Duration::from_secs(45);
 
-const VIEW_PROBE: &str = r#"(() => {
+const VIEW_PROBE_TEMPLATE: &str = r#"(() => {
   if (location.protocol === 'tauri:' ||
       (location.protocol === 'http:' && location.hostname === 'tauri.localhost')) return 'startup';
   const root = document.querySelector('#root');
   if (document.readyState !== 'complete' ||
       (root && (root.matches('[data-dsh-boot]') || root.querySelector('[data-dsh-boot]')))) return 'loading';
-  if (document.body && document.body.innerText.includes('dsh web authentication required;')) return 'auth';
+  if (__AUTH_PAGE__) return 'auth';
   if (root && root.childElementCount > 0 &&
       root.querySelector('button, textarea, nav, [contenteditable="true"]')) return 'ready';
   return 'blank';
 })()"#;
+
+fn view_probe() -> String {
+    VIEW_PROBE_TEMPLATE.replace("__AUTH_PAGE__", AUTH_PAGE_JS)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ViewStatus {
@@ -187,8 +191,9 @@ pub fn probe_workspace(app: &AppHandle, reopening: bool) {
         }
 
         let (sender, receiver) = mpsc::sync_channel(1);
+        let probe = view_probe();
         let status = if window
-            .eval_with_callback(VIEW_PROBE, move |result| {
+            .eval_with_callback(&probe, move |result| {
                 let _ = sender.send(decode_status(&result));
             })
             .is_ok()
