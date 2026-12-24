@@ -123,6 +123,14 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(host.profile.stat().st_mode & 0o777, 0o700)
         self.assertEqual((host.profile / "native-compat.json").stat().st_mode & 0o777, 0o600)
 
+    def test_the_plugin_starter_reports_disk_space(self):
+        host = self.host(plugin=ROOT / "plugins/dsh-starter")
+        host.initialize()
+        self.assertEqual([tool["name"] for tool in host.rpc("tools/list")["result"]["tools"]], ["disk_space"])
+        result = host.rpc("tools/call", {"name": "disk_space", "arguments": {"folder": str(self.scratch)}})["result"]
+        self.assertFalse(result["isError"])
+        self.assertRegex(result["content"][0]["text"], r"^[\d.]+ GB free of [\d.]+ GB$")
+
     def test_a_bundle_folder_needs_no_javascript_main_entry(self):
         bundle = self.scratch / "bundle-only"
         bundle.mkdir()

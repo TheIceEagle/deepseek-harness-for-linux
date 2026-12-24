@@ -1,0 +1,4 @@
+# Adds this plugin to the workspace when it is switched on.
+- insert:
+    - id: dsh-starter
+      name: dsh-starter

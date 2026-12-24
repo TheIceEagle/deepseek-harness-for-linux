@@ -1,0 +1,12 @@
+{
+  "name": "dsh-starter",
+  "version": "0.1.0",
+  "description": "A starter plugin with one tool that reports free disk space",
+  "type": "module",
+  "main": "index.js",
+  "files": ["index.js", "cordis.patch.yml"],
+  "license": "MIT",
+  "engines": { "dsh": ">=0.3.0-rc.1" },
+  "peerDependencies": { "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

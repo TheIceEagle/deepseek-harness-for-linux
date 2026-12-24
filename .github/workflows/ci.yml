@@ -42,6 +42,8 @@ jobs:
         run: npm run test:scripts
       - name: Run the authenticated backend smoke test
         run: npm run test:runtime
+      - name: Open Harness with each plugin in this repository
+        run: npm run test:plugins
       - name: Build the desktop test application
         run: cargo build --manifest-path src-tauri/Cargo.toml --locked
       - name: Check missing-runtime errors and keyboard retry

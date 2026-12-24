@@ -120,15 +120,15 @@ application identifier and saved-profile location remain the same.
 ## Update the bundled runtime
 
 One command moves Harness to the release behind upstream's `latest` npm tag and
-Node to the newest build of its pinned major release:
+Node and pnpm to the newest build of their pinned major releases:
 
 ```sh
 npm run update:runtime
 ```
 
 It changes every pinned version, resolves the runtime lockfile again, installs
-the result, and runs the dependency audit, the backend check and the JavaScript
-plugin checks. Add `-- next`, `-- alpha` or an exact version to try another
+the result, and runs the dependency audit, the backend check and the plugin
+checks. Add `-- next`, `-- alpha` or an exact version to try another
 release, or `-- --if-newer` to change nothing when both are current. New
 third-party install scripts stay blocked until you review them and add them to
 `allowScripts` in `runtime/package.json`.
@@ -186,6 +186,9 @@ desktop launcher supplies its bundled Node and pnpm to the upstream plugin
 manager. Plugins fetched from Git or requiring native compilation can still
 need Git or build tools installed separately. Harness's existing plugin and
 dependency-script approval rules remain in effect.
+
+To write your own plugin, start from the tested example in
+[plugins](plugins/README.md).
 
 If the workspace keeps stopping, choose **Restart with plugins off** on the
 recovery page. It switches off every plugin and keeps your chats, sign-in and
