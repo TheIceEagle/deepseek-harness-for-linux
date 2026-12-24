@@ -175,6 +175,7 @@ try {
         await driver.findElement(By.id('retry')).click();
         await driver.wait(async () => !await recovered(), 10000, 'Trying again starts the workspace');
         await driver.wait(recovered, 60000, 'The crashing plugin stops the workspace again');
+        assert.equal(await driver.findElement(By.id('message')).getText(), 'Your workspace stopped unexpectedly.', 'The page reports the stop, not a failed opening');
         await writeFile(join(artifacts, 'plugins-off.png'), await driver.takeScreenshot(), 'base64');
         await driver.findElement(By.id('plugins-off')).click();
         await driver.wait(workspaceVisible, 60000, 'The workspace opens with plugins off');

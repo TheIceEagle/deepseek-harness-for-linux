@@ -3,6 +3,7 @@ const detail = document.querySelector('#detail');
 const actions = document.querySelector('#actions');
 const retry = document.querySelector('#retry');
 const withoutPlugins = document.querySelector('#plugins-off');
+const OPENING_LIMIT_MS = 10000;
 let starting = false;
 
 function offerActions() {
@@ -28,7 +29,12 @@ async function start(pluginsOff = false) {
     }
     await window.__TAURI__.core.invoke('start_backend', { pluginsOff });
     message.textContent = 'Your workspace is ready.';
-    await window.__TAURI__.core.invoke('open_workspace');
+    // The workspace replaces this page, often before the reply arrives, and then
+    // Tauri reports an error. It is a real one only if this page stays open.
+    await window.__TAURI__.core.invoke('open_workspace').catch(async () => {
+      await new Promise(resolve => setTimeout(resolve, OPENING_LIMIT_MS));
+      throw 'The workspace took too long to open. Try again.';
+    });
   } catch (error) {
     document.title = 'Unable to open Harness — DeepSeek Harness for Linux';
     message.textContent = 'Your workspace couldn’t open.';
