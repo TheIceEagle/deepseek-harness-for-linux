@@ -27,7 +27,7 @@ runs:
           build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev libxdo-dev \
           libayatana-appindicator3-dev librsvg2-dev curl wget file \
           xvfb "$webdriver" dbus-daemon xdg-utils xdg-user-dirs \
-          python3-gi gir1.2-gtk-3.0
+          python3-gi gir1.2-gtk-3.0 xdotool
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: .node-version

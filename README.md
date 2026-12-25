@@ -144,6 +144,10 @@ update to, and changes nothing. Add `-- next`, `-- alpha` or an exact version to
 ask about another Harness release. After installing the build, update the skipped
 plugins on the app's **Plugins** page.
 
+The summary also lists the desktop changes that upstream names in its release notes
+for Linux. Check whether this app needs the same, because the official desktop app
+is not part of the bundled Harness.
+
 The **Runtime updates** workflow runs the update command every day. It opens a pull
 request for a new `latest` release and starts its checks; nothing merges by
 itself. It also tries the `next` and `alpha` releases, so a failed run warns you
@@ -196,9 +200,21 @@ stay too, unless that file is unreadable or adds plugins itself. Then it is move
 to a `.bak` file in `~/.local/share/local.deepseek.harness-linux/harness/profiles/web/`,
 beside a copy of the previous plugin list.
 
-Closing the window hides the application and keeps its backend running. Reopen it from the tray; choose **Quit DeepSeek Harness** to stop the backend and exit. Quitting interrupts active work.
+Closing the window hides the application and keeps its backend running. Reopen it from the tray; choose **Quit DeepSeek Harness** to stop the backend and exit. The app asks first when a task is still running or a reminder is set.
 
 The tray's read-only status shows **Workspace running** or **Workspace stopped**.
+
+Once a day the app asks GitHub for the newest release. When there is one, you get
+one notification, and the tray offers **Download version …**. Both open the
+release page; the app never installs an update by itself. The request contains no
+information about you or your workspace.
+
+### Terminal tools
+
+Harness gets the environment of your terminal, including what `~/.bashrc`,
+`~/.zshrc` or your login files add. So the tools and the Node version that you use
+in a terminal also work in your chats. Restart the app after you change those
+files. Without a Node of your own, the bundled one is used.
 Running refers to the local service; it can be idle. If it stops unexpectedly,
 open the app again or use **Try again** on the recovery screen.
 

@@ -10,11 +10,12 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const runtimeVersion = JSON.parse(await readFile(join(root, 'runtime/node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version;
 const nodeVersion = execFileSync(join(root, 'runtime/node'), ['--version'], { encoding: 'utf8' }).trim();
 const profile = await mkdtemp(join(tmpdir(), 'harness-backend-smoke-'));
+await mkdir(join(profile, 'home'));
 const started = performance.now();
 const child = spawn(join(root, 'runtime/node'), [
-  join(root, 'runtime/launch.mjs'),
+  join(root, 'runtime/desktop.mjs'),
   'web', '--no-open', '--host', '127.0.0.1', '--port', '0',
-], { detached: true, cwd: profile, env: { ...process.env, PATH: `${join(root, 'runtime')}:${process.env.PATH || ''}`, DSH_HOME: join(profile, 'home') }, stdio: ['ignore', 'pipe', 'pipe'] });
+], { detached: true, cwd: profile, env: { ...process.env, DSH_HOME: join(profile, 'home') }, stdio: ['pipe', 'pipe', 'pipe'] });
 child.stderr.resume();
 let timer;
 try {
@@ -67,12 +68,22 @@ try {
   assert.ok(scriptPath, 'Workspace includes an application script');
   const script = await fetch(new URL(scriptPath, cleanUrl), { headers: { Cookie: cookies } });
   assert.equal(script.status, 200, `Application script ${new URL(scriptPath, cleanUrl).pathname} is available`);
+  const unfinished = await new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('Harness did not say whether work is running.')), 5000);
+    child.stdout.on('data', chunk => {
+      const answer = /desktop unfinished: (.+)\n/.exec(chunk.toString())?.[1];
+      if (answer) resolve(answer);
+    });
+    child.stdin.write('unfinished?\n');
+  });
+  clearTimeout(timer);
+  assert.equal(unfinished, 'nothing', 'A new workspace has no unfinished work');
   const stopStarted = performance.now();
   const exited = once(child, 'exit');
   process.kill(-child.pid, 'SIGTERM');
   const [exitCode] = await exited;
   assert.equal(exitCode, 0, 'Harness exits gracefully');
-  const report = { runtime: runtimeVersion, node: nodeVersion, startupMs, loopbackOnly: true, credentialFreeArguments: true, authenticatedPage: page.status, script: script.status, gracefulExitCode: exitCode, shutdownMs: Math.round(performance.now() - stopStarted) };
+  const report = { runtime: runtimeVersion, node: nodeVersion, startupMs, loopbackOnly: true, credentialFreeArguments: true, authenticatedPage: page.status, script: script.status, unfinishedWork: unfinished, gracefulExitCode: exitCode, shutdownMs: Math.round(performance.now() - stopStarted) };
   await mkdir(join(root, 'artifacts'), { recursive: true });
   await writeFile(join(root, 'artifacts/backend-smoke.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report));
