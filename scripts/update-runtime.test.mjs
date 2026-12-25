@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { newestNode, pinRuntime, undecidedScripts } from './update-runtime.mjs';
+import { desktopChanges, newestNode, pinRuntime, undecidedScripts } from './update-runtime.mjs';
 
 const manifest = {
   name: 'runtime',
@@ -35,4 +35,19 @@ test('only install scripts that nobody has reviewed are reported', () => {
   });
   assert.deepEqual(undecidedScripts(manifest, after, before), ['koffi@3.2.0', '@scope/b@1.0.0']);
   assert.deepEqual(undecidedScripts(manifest, before, before), []);
+});
+
+test('desktop changes come from the English notes of the releases in between', () => {
+  const release = (version, ...lines) => ({ tag_name: `dsh-v${version}`, body: `<h3 id="cn-v${version}">\n- Linux 桌面端 @someone\n<h3 id="en-v${version}">\n\n${lines.join('\r\n')}\r\n` });
+  const releases = [
+    release('0.4.0-alpha.1', '- Linux desktop now supports the dsh command. by @someone', '- Fixed Desktop on Windows. by @someone'),
+    release('0.3.0-rc.5', '- Fixed Desktop losing its channel, see @scope/name. by @someone, @other', '- Improved the composer. by @someone'),
+    release('0.3.0-rc.4', '- Improved the desktop tray. by @someone'),
+    { tag_name: 'other-v9.0.0', body: null },
+  ];
+  assert.deepEqual(desktopChanges(releases, '0.3.0-rc.4', '0.4.0-alpha.1'), [
+    '- 0.3.0-rc.5: Fixed Desktop losing its channel, see @\u200bscope/name.',
+    '- 0.4.0-alpha.1: Linux desktop now supports the dsh command.',
+  ]);
+  assert.deepEqual(desktopChanges(releases, '0.3.0-rc.4', '0.3.0-rc.4'), []);
 });

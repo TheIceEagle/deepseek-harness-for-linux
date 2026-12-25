@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod quit;
 mod recovery;
+mod updates;
 
 use backend::Backend;
 use recovery::show_workspace;
@@ -30,6 +32,7 @@ struct AppState {
     view_probe_running: AtomicBool,
     reopen_pending: AtomicBool,
     reopen_requested: AtomicBool,
+    quit_requested: AtomicBool,
     exiting: AtomicBool,
     shutdown: Arc<AtomicBool>,
     launched: Instant,
@@ -216,6 +219,7 @@ fn main() {
                 view_probe_running: AtomicBool::new(false),
                 reopen_pending: AtomicBool::new(false),
                 reopen_requested: AtomicBool::new(false),
+                quit_requested: AtomicBool::new(false),
                 exiting: AtomicBool::new(false),
                 shutdown,
                 launched,
@@ -262,7 +266,8 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_workspace(app),
                     "reload" => recovery::reload_workspace(app),
-                    "quit" => app.exit(0),
+                    "update" => updates::open_download_page(),
+                    "quit" => quit::request_quit(app),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -278,6 +283,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            updates::watch(app.handle().clone(), menu);
             let monitor_app = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));

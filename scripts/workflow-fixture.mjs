@@ -35,6 +35,7 @@ export async function prepareWorkflow({ scratch, data, env }) {
   const crashBundle = join(scratch, crashBundleName);
   const hostTools = join(scratch, 'unavailable-host-tools');
   const hostToolMarker = join(scratch, 'host-tool-was-used');
+  const shellVariable = join(scratch, 'shell-variable');
   const stats = { requests: 0, toolCalls: [], cancellationStarted: false, cancellationDisconnected: false };
   const timers = new Set();
   const failures = [];
@@ -134,7 +135,11 @@ export async function prepareWorkflow({ scratch, data, env }) {
     }
     env.PATH = `${hostTools}:${env.PATH ?? '/usr/bin:/bin'}`;
     await writeFile(join(workspace, 'fixture.txt'), fileContents);
-    await writeBundle(bundle, bundleName, 'export function apply() {}\n');
+    // A home of its own keeps the developer's shell setup out of this test.
+    env.HOME = join(scratch, 'home');
+    await mkdir(env.HOME);
+    for (const file of ['.profile', '.zshrc']) await writeFile(join(env.HOME, file), 'export HARNESS_WORKFLOW_SHELL=found\n');
+    await writeBundle(bundle, bundleName, `import { writeFileSync } from 'node:fs';\nexport function apply() { writeFileSync(${JSON.stringify(shellVariable)}, process.env.HARNESS_WORKFLOW_SHELL ?? 'missing'); }\n`);
     await writeBundle(crashBundle, crashBundleName, "export function apply() { setTimeout(() => { throw new Error('fixture plugin crash'); }, 3000); }\n");
     await writeFile(join(profile, 'cordis.patch.yml'), `- id: llm-deepseek\n  disabled: true\n- id: llm-deepseek-account\n  disabled: true\n- id: session-title-llm\n  disabled: true\n- id: agent-default-model\n  config:\n    provider: ${providerId}\n    model: ${modelId}\n- id: llm-pi-ai\n  config:\n    providers:\n      ${providerId}:\n        displayName: Local workflow fixture\n        api: openai-completions\n        baseURL: http://127.0.0.1:${address.port}/v1\n        headers:\n          Authorization: Bearer harness-local-fixture\n        retryPolicy:\n          mode: normal\n          maxRetries: 0\n        models:\n          - id: ${modelId}\n            name: Local workflow fixture\n            contextWindow: 32768\n            maxTokens: 4096\n`);
     // Fresh package-manager state, independent of the developer's npm/pnpm config.
@@ -147,7 +152,7 @@ export async function prepareWorkflow({ scratch, data, env }) {
     throw error;
   }
   return {
-    async run(driver, { restartBackend, restartWithPluginsOff } = {}) {
+    async run(driver, { restartBackend, restartWithPluginsOff, cancelQuitting } = {}) {
       await driver.manage().setTimeouts({ script: 120000 });
       const rpc = async (endpoint, args = {}) => {
         const result = await driver.executeAsyncScript(`
@@ -213,18 +218,18 @@ export async function prepareWorkflow({ scratch, data, env }) {
       assert.equal(await readFile(join(workspace, 'output.txt'), 'utf8'), outputContents, 'The real upstream write tool created the requested file');
       await submit(cancelPrompt);
       await driver.wait(() => bodyHas(cancelFirst), 20000, 'The cancellable stream reaches the UI');
+      if (cancelQuitting) {
+        await cancelQuitting();
+        assert.equal(stats.cancellationDisconnected, false, 'The task goes on after quitting was cancelled');
+      }
       await driver.findElement(By.css('button[aria-label="Stop generating"]')).click();
       await driver.wait(() => stats.cancellationDisconnected, 15000, 'Stopping the real conversation aborts the provider connection');
       await driver.wait(noStopButton, 15000, 'The cancellation settles');
       assert.equal(stats.cancellationStarted, true);
-      const projection = await rpc('session/projections', { request: { sessionId } });
-      assert.equal(projection.kind, 'sequenced');
-      const history = await rpc('session/page', { request: { address: { kind: 'session', sessionId }, throughSeq: projection.asOfSeq, maxMessages: 100 } });
-      assert.ok(JSON.stringify(history).includes(streamLast), 'The completed response is in durable Session history');
-      assert.ok(JSON.stringify(history).includes('aborted'), 'The durable history records cancellation');
       await driver.navigate().refresh();
       await openSavedSession(sessionId);
       await driver.wait(() => bodyHas(toolLast), 20000, 'Reloading restores completed tool work');
+      assert.equal(await bodyHas(cancelFirst) && await bodyHas('Stopped'), true, 'The saved chat records the cancelled turn');
       assert.equal(await driver.executeScript('return document.querySelector("[data-conversation-session]")?.dataset.conversationSession'), sessionId, 'The same Session reopens after a renderer reload');
       if (restartBackend) {
         await restartBackend();
@@ -244,6 +249,7 @@ export async function prepareWorkflow({ scratch, data, env }) {
         const plugins = await rpc('pluginManager/listPlugins');
         return plugins.some(item => item.moduleName === bundleName && item.enabled && item.fiberPhase === 'active');
       }, 15000, 'The fixture plugin becomes active in the running upstream composition');
+      assert.equal(await readFile(shellVariable, 'utf8'), 'found', 'Harness has the variables of the user’s terminal');
       const removed = await rpc('pluginManager/removeBundle', { name: bundleName });
       assert.equal(removed.application, 'applied', 'The harmless bundle removes without restarting');
       assert.equal((await rpc('pluginManager/listBundles')).some(item => item.name === bundleName && item.installed), false, 'The fixture bundle is absent after removal');
@@ -265,7 +271,7 @@ export async function prepareWorkflow({ scratch, data, env }) {
       }), null, 'The installed app uses bundled Node and pnpm instead of host developer tools');
       assert.deepEqual(failures, [], 'The local provider had no protocol or fixture failures');
       await driver.manage().setTimeouts({ script: 10000 });
-      return { provider: 'loopback OpenAI-compatible fixture; no paid model request', uiSendAndStreaming: 'passed', uiCancellation: 'passed', filesystemReadWrite: 'passed', savedSessionReload: 'passed', savedSessionBackendRestart: restartBackend ? 'passed' : 'not run', localPluginInstallActivateRemove: 'passed', restartWithPluginsOff: pluginsOff, providerRequests: stats.requests };
+      return { provider: 'loopback OpenAI-compatible fixture; no paid model request', uiSendAndStreaming: 'passed', uiCancellation: 'passed', filesystemReadWrite: 'passed', savedSessionReload: 'passed', savedSessionBackendRestart: restartBackend ? 'passed' : 'not run', localPluginInstallActivateRemove: 'passed', restartWithPluginsOff: pluginsOff, quitQuestion: cancelQuitting ? 'passed' : 'not run', terminalEnvironment: 'passed', providerRequests: stats.requests };
     },
     async close() {
       finishStreaming?.();

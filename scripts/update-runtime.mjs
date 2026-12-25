@@ -52,8 +52,36 @@ export function undecidedScripts(manifest, lockfile, previousLockfile) {
   return [...new Set(undecided)];
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url);
+/**
+ * Desktop changes that upstream names in its English notes for the releases
+ * after `from`, up to `to`. The bundled Harness doesn't contain the official
+ * desktop app, so this app has to follow these by itself.
+ */
+export function desktopChanges(releases, from, to) {
+  return releases
+    .map(({ tag_name: tag, body }) => ({ version: semver.valid(tag.replace(/^dsh-/, '')), body: body ?? '' }))
+    .filter(({ version }) => version && semver.gt(version, from) && semver.lte(version, to))
+    .sort((a, b) => semver.compare(a.version, b.version))
+    .flatMap(({ version, body }) => body.slice(Math.max(0, body.indexOf('id="en-'))).split(/\r?\n/)
+      .filter(line => /^[-*] /.test(line) && /\b(desktop|linux)\b/i.test(line) && (/linux/i.test(line) || !/macOS|Windows|Cmd\+/.test(line)))
+      // Without the authors, because GitHub notifies everyone who is mentioned.
+      .map(line => `- ${version}: ${line.slice(2).replace(/ by @.*$/, '').replaceAll('@', '@\u200b').trim()}`));
+}
+
+async function readDesktopChanges(from, to) {
+  try {
+    const authorization = process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {};
+    const changes = desktopChanges(await fetchJson('https://api.github.com/repos/deepseek-ai/deepseek-harness/releases?per_page=100', authorization), from, to);
+    return changes.length > 0
+      ? ['Upstream names these desktop changes. Check whether this app needs the same:', '', ...changes]
+      : ['Upstream names no desktop changes for Linux.'];
+  } catch (error) {
+    return [`Upstream's desktop changes could not be read: ${error.message}`];
+  }
+}
+
+async function fetchJson(url, headers = {}) {
+  const response = await fetch(url, { headers });
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}.`);
   return response.json();
 }
@@ -126,7 +154,8 @@ async function main() {
     writeFile(paths.host, hostText.replace(pinnedHost, `TESTED_RUNTIME = '${next.harness}'`)),
   ]);
 
-  console.log(summarize(current, next, undecidedScripts(nextManifest, JSON.parse(nextLockfileText), JSON.parse(lockfileText))));
+  const desktop = current.harness === next.harness ? [] : await readDesktopChanges(current.harness, next.harness);
+  console.log(summarize(current, next, desktop, undecidedScripts(nextManifest, JSON.parse(nextLockfileText), JSON.parse(lockfileText))));
   if (options['pins-only']) return;
   run('npm', ['ci', '--prefix', 'runtime', '--no-audit', '--no-fund']);
   run('npm', ['run', 'prepare:runtime']);
@@ -134,11 +163,11 @@ async function main() {
   console.error('\nTo see which of your installed plugins this release would skip, run: npm run check:plugins');
 }
 
-function summarize(current, next, scripts) {
+function summarize(current, next, desktop, scripts) {
   const change = (name, from, to) => from === to ? `- ${name} stays at ${to}.` : `- ${name} moves from ${from} to ${to}.`;
   const lines = [change('DeepSeek Harness', current.harness, next.harness), change('Node', current.node, next.node), change('pnpm', current.pnpm, next.pnpm)];
   if (current.harness !== next.harness) {
-    lines.push('', `Upstream notes: https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v${next.harness}`);
+    lines.push('', `Upstream notes: https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v${next.harness}`, '', ...desktop);
   }
   if (semver.major(current.harness) !== semver.major(next.harness) || semver.minor(current.harness) !== semver.minor(next.harness)) {
     lines.push('', 'This is a new minor release. Read the upstream upgrade guide. Installed native apps need this update before they can use the new runtime for JavaScript plugins.');

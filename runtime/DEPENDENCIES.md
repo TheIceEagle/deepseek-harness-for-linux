@@ -85,7 +85,8 @@ release of its pinned major version.
 
 `launch.mjs` supplies the executable through Harness's public packaged-launcher
 API. Package operations use the bundled Node executable and pnpm entry point;
-only their `PATH` is added to Harness's scrubbed subprocess environment. The
-backend also puts its bundled Node first on its own `PATH` for Node-based tools.
-The desktop session's environment is unchanged. `npm run test:workflow` installs
+only their `PATH` is added to Harness's scrubbed subprocess environment.
+`desktop.mjs` starts it for the desktop window. It adds the environment of the
+user's terminal and puts the bundled Node last on `PATH`, so the user's own Node is
+used where there is one. The desktop session's environment is unchanged. `npm run test:workflow` installs
 and removes a plugin with it while the system's own Node and pnpm are broken.

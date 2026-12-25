@@ -9,10 +9,10 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, RecvTimeoutError},
+        mpsc::{self, Receiver, RecvTimeoutError},
         Arc,
     },
     thread,
@@ -23,6 +23,7 @@ use url::Url;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(7);
 const OUTPUT_LINE_LIMIT: u64 = 16 * 1024;
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 
 // Do not derive Debug: the URL contains an ephemeral authentication credential.
 #[derive(Clone, Serialize)]
@@ -32,12 +33,26 @@ pub struct BackendReady {
     pub pid: u32,
 }
 
+/// What stopping Harness now would interrupt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unfinished {
+    pub tasks: bool,
+    pub reminders: bool,
+}
+
+/// How to ask the bundled desktop plugin about unfinished work.
+struct Questions {
+    input: ChildStdin,
+    answers: Receiver<Unfinished>,
+}
+
 pub struct Backend {
     runtime_dir: PathBuf,
     data_dir: PathBuf,
     child: Option<Child>,
     parent_guard: Option<ParentGuard>,
     ready: Option<BackendReady>,
+    questions: Option<Questions>,
     shutdown: Arc<AtomicBool>,
     startup_timeout: Duration,
     shutdown_timeout: Duration,
@@ -51,6 +66,7 @@ impl Backend {
             child: None,
             parent_guard: None,
             ready: None,
+            questions: None,
             shutdown: Arc::new(AtomicBool::new(false)),
             startup_timeout: STARTUP_TIMEOUT,
             shutdown_timeout: SHUTDOWN_TIMEOUT,
@@ -75,11 +91,11 @@ impl Backend {
         }
         self.stop();
 
-        let mut command = self.runtime_command("launch.mjs")?;
+        let mut command = self.runtime_command("desktop.mjs")?;
         let started = Instant::now();
         command
             .args(["web", "--no-open", "--host", "127.0.0.1", "--port", "0"])
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
@@ -90,9 +106,12 @@ impl Backend {
         let pid = child.id();
         self.log(&format!("Harness process started (pid {pid})."));
 
+        let input = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
         let (sender, receiver) = mpsc::channel();
+        let (answer_sender, answers) = mpsc::channel();
+        self.questions = Some(Questions { input, answers });
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
@@ -108,6 +127,8 @@ impl Backend {
                         if let Ok(line) = std::str::from_utf8(&line) {
                             if let Some(url) = launch_url(line) {
                                 let _ = sender.send(url);
+                            } else if let Some(answer) = unfinished_answer(line) {
+                                let _ = answer_sender.send(answer);
                             }
                         }
                     }
@@ -185,8 +206,26 @@ impl Backend {
         Ok(())
     }
 
+    /// Ask Harness what stopping it now would interrupt. No answer counts as a
+    /// running task: a needless question is better than lost work.
+    pub fn unfinished(&mut self) -> Unfinished {
+        if !self.is_running() {
+            return Unfinished::default();
+        }
+        let answer = self.questions.as_mut().and_then(|questions| {
+            // An earlier answer can still be here when it came too late.
+            while questions.answers.try_recv().is_ok() {}
+            questions.input.write_all(b"unfinished?\n").ok()?;
+            questions.answers.recv_timeout(ANSWER_TIMEOUT).ok()
+        });
+        answer.unwrap_or(Unfinished {
+            tasks: true,
+            reminders: false,
+        })
+    }
+
     /// Prepare one of our runtime scripts to run with the bundled Node.
-    fn runtime_command(&self, script: &str) -> Result<Command, String> {
+    pub fn runtime_command(&self, script: &str) -> Result<Command, String> {
         let node = self.runtime_dir.join("node");
         let entry = self.runtime_dir.join(script);
         let upstream = self
@@ -200,16 +239,6 @@ impl Backend {
             return Err("The bundled Harness runtime is missing. Prepare the runtime and rebuild the application.".into());
         }
 
-        // Node-based tools and plugin lifecycle scripts must resolve the shipped
-        // Node even when the user has no developer tools installed. This changes
-        // only the owned backend's environment, never the desktop session PATH.
-        let mut paths = vec![self.runtime_dir.clone()];
-        if let Some(path) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&path));
-        }
-        let path = std::env::join_paths(paths)
-            .map_err(|_| "The bundled runtime path cannot be used to start Harness.".to_string())?;
-
         let home = self.data_dir.join("harness");
         for directory in [&self.data_dir, &home] {
             fs::create_dir_all(directory)
@@ -222,7 +251,6 @@ impl Backend {
         command
             .arg(entry)
             .env("DSH_HOME", &home)
-            .env("PATH", path)
             .current_dir(&self.data_dir);
         Ok(command)
     }
@@ -240,6 +268,7 @@ impl Backend {
 
     pub fn stop(&mut self) {
         self.ready = None;
+        self.questions = None;
         let Some(mut child) = self.child.take() else {
             self.parent_guard.take();
             return;
@@ -382,6 +411,15 @@ fn launch_url(line: &str) -> Option<String> {
     Some(candidate.to_string())
 }
 
+fn unfinished_answer(line: &str) -> Option<Unfinished> {
+    let (_, words) = line.split_once("desktop unfinished: ")?;
+    let has = |word| words.split_whitespace().any(|found| found == word);
+    Some(Unfinished {
+        tasks: has("tasks"),
+        reminders: has("reminders"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,7 +443,7 @@ mod tests {
             fs::write(runtime.join("node_modules/@deepseek-ai/dsh/lib/bin.js"), "").unwrap();
             fs::create_dir_all(runtime.join("node_modules/pnpm/bin")).unwrap();
             fs::write(runtime.join("node_modules/pnpm/bin/pnpm.mjs"), "").unwrap();
-            fs::write(runtime.join("launch.mjs"), "").unwrap();
+            fs::write(runtime.join("desktop.mjs"), "").unwrap();
             fs::write(runtime.join("plugins-off.mjs"), "").unwrap();
             let node = runtime.join("node");
             fs::write(&node, format!("#!/bin/sh\n{script}\n")).unwrap();
@@ -467,7 +505,7 @@ mod tests {
         );
         let ready = fixture.backend.start().unwrap();
         let arguments = fs::read_to_string(fixture.path.join("data/arguments")).unwrap();
-        let entry = fixture.backend.runtime_dir.join("launch.mjs");
+        let entry = fixture.backend.runtime_dir.join("desktop.mjs");
         assert_eq!(
             arguments.lines().collect::<Vec<_>>(),
             [
@@ -489,15 +527,22 @@ mod tests {
     }
 
     #[test]
-    fn child_tools_resolve_the_bundled_node() {
+    fn asks_harness_about_unfinished_work() {
         let mut fixture = Fixture::new(
-            "if [ \"$1\" = --tool-check ]; then\n  echo bundled-node > \"$DSH_HOME/../tool-result\"\n  exit 0\nfi\nnode --tool-check\necho 'dsh web: http://127.0.0.1:3081/?token=tool-fixture'\nsleep 60",
+            "echo 'dsh web: http://127.0.0.1:3081/?token=question-fixture'\nfor answer in nothing 'tasks reminders'; do read question; echo \"desktop unfinished: $answer\"; done\nsleep 60",
         );
+        assert_eq!(fixture.backend.unfinished(), Unfinished::default());
         fixture.backend.start().unwrap();
-        assert_eq!(
-            fs::read_to_string(fixture.path.join("data/tool-result")).unwrap(),
-            "bundled-node\n"
-        );
+        assert_eq!(fixture.backend.unfinished(), Unfinished::default());
+        let everything = Unfinished {
+            tasks: true,
+            reminders: true,
+        };
+        assert_eq!(fixture.backend.unfinished(), everything);
+        // The fixture is silent now, so the answer is to be careful.
+        assert!(fixture.backend.unfinished().tasks);
+        fixture.backend.stop();
+        assert_eq!(fixture.backend.unfinished(), Unfinished::default());
     }
 
     #[test]

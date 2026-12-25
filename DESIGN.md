@@ -100,7 +100,9 @@ color, distinct hover/pressed state, 44px minimum height and visible focus ring.
 Restart with plugins off stands beside it as an outlined button, with one line
 that says what it changes. Both appear only after a failure.
 The native tray provides Open DeepSeek Harness and Quit DeepSeek Harness. Closing a window hides
-it so tasks continue; quitting gracefully stops the owned backend. Reload workspace
+it so tasks continue; quitting gracefully stops the owned backend. When that would
+interrupt a task or a reminder, a native dialog asks first, with Cancel as the
+default. Reload workspace
 repairs the view while preserving a running backend. Opening the app again retries
 a stopped workspace and repairs a blank view. Healthy views keep their drafts.
 The tray's disabled status row reads Workspace running after backend readiness and

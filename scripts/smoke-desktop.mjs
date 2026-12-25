@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +15,10 @@ const scratch = await mkdtemp(join(tmpdir(), 'harness-desktop-smoke-'));
 const data = join(scratch, 'data');
 const config = join(scratch, 'config');
 const documents = join(scratch, 'Documents');
-const display = ':97';
+// Tests in different slots can run at the same time.
+const slot = Number(process.env.HARNESS_TEST_SLOT ?? 0);
+const display = `:${97 + slot}`;
+const driverPort = 4446 + slot * 10;
 const artifacts = join(root, 'artifacts');
 await mkdir(artifacts, { recursive: true });
 await access(application);
@@ -24,11 +28,15 @@ await writeFile(join(config, 'user-dirs.dirs'), `XDG_DOCUMENTS_DIR="${documents}
 const env = { ...process.env, DISPLAY: display, GDK_BACKEND: 'x11', XDG_DATA_HOME: data, XDG_CONFIG_HOME: config, XDG_CACHE_HOME: join(scratch, 'cache') };
 if (process.env.HARNESS_TEST_FAILURE === '1') env.HARNESS_TEST_RUNTIME_DIR = join(scratch, 'missing-runtime');
 const workflow = process.env.HARNESS_TEST_WORKFLOW === '1' ? await prepareWorkflow({ scratch, data, env }) : undefined;
+// Stand in for GitHub's address of the newest release of this app.
+const releases = createServer((_request, response) => response.writeHead(302, { location: '/releases/tag/v99.0.0' }).end());
+await new Promise(resolve => releases.listen(0, '127.0.0.1', resolve));
+env.HARNESS_TEST_RELEASES_URL = `http://127.0.0.1:${releases.address().port}/releases/latest`;
 const xvfb = spawn('Xvfb', [display, '-screen', '0', '1440x1000x24'], { stdio: 'ignore' });
 await delay(300);
 // A separate session bus prevents the single-instance plugin from connecting
 // this test to an app the user already has open on their desktop.
-const server = spawn('dbus-run-session', ['--', join(homedir(), '.cargo/bin/tauri-driver'), '--port', '4446', '--native-port', '4447'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+const server = spawn('dbus-run-session', ['--', join(homedir(), '.cargo/bin/tauri-driver'), '--port', String(driverPort), '--native-port', String(driverPort + 1)], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let launchCredentialPrinted = false;
 let outputTail = '';
 const hasLaunchCredential = text => /[?&]token=|dsh web: /i.test(text);
@@ -45,13 +53,13 @@ let driver;
 let appPid;
 try {
   for (let i = 0; i < 60; i++) {
-    try { if ((await fetch('http://127.0.0.1:4446/status')).ok) break; } catch {}
+    try { if ((await fetch(`http://127.0.0.1:${driverPort}/status`)).ok) break; } catch {}
     if (i === 59) throw new Error('Desktop test driver did not start.');
     await delay(100);
   }
   const started = performance.now();
   console.log('Launching the native desktop test.');
-  driver = await new Builder().withCapabilities({ browserName: 'wry', pageLoadStrategy: 'none', 'tauri:options': { application } }).usingServer('http://127.0.0.1:4446/').build();
+  driver = await new Builder().withCapabilities({ browserName: 'wry', pageLoadStrategy: 'none', 'tauri:options': { application } }).usingServer(`http://127.0.0.1:${driverPort}/`).build();
   await driver.manage().setTimeouts({ implicit: 0, pageLoad: 15000, script: 10000 });
   console.log('Native desktop test connected.');
   await writeFile(join(artifacts, 'test-session-id'), (await driver.getSession()).getId());
@@ -68,13 +76,44 @@ try {
   const busEntry = appEnvironment.split('\0').find(entry => entry.startsWith('DBUS_SESSION_BUS_ADDRESS='));
   assert.ok(busEntry, 'The isolated test app must have its own session bus');
   const privateBusEnvironment = { ...env, DBUS_SESSION_BUS_ADDRESS: busEntry.slice('DBUS_SESSION_BUS_ADDRESS='.length) };
+  const trayMenu = (...select) => JSON.parse(execFileSync('python3', [join(root, 'scripts/tray-menu.py'), String(appPid), ...select], {
+    env: privateBusEnvironment, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'],
+  }));
+  // The web driver can't see native windows.
+  const captureScreen = name => execFileSync('python3', ['-c', `
+import gi, sys
+gi.require_version('Gdk', '3.0')
+from gi.repository import Gdk
+Gdk.init([])
+root = Gdk.get_default_root_window()
+image = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
+image.savev(sys.argv[1], 'png', [], [])
+`, join(artifacts, name)], { env, stdio: 'ignore' });
+  const quitQuestions = () => {
+    try { return execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^Quit DeepSeek Harness$'], { env, encoding: 'utf8' }).trim().split('\n'); }
+    catch { return []; } // xdotool fails when it finds no window.
+  };
+  const appRunning = async () => {
+    try { return !/^State:\s+Z/m.test(await readFile(`/proc/${appPid}/status`, 'utf8')); } catch { return false; }
+  };
+  /** Quit from the tray while a task runs, look at the question, and cancel. */
+  const cancelQuitting = async () => {
+    trayMenu('Quit DeepSeek Harness');
+    await driver.wait(() => quitQuestions().length === 1, 10000, 'Quitting asks while a task is running');
+    trayMenu('Quit DeepSeek Harness');
+    await delay(500);
+    const [question, ...others] = quitQuestions();
+    assert.deepEqual(others, [], 'Asking to quit again shows no second question');
+    captureScreen('quit-question.png');
+    execFileSync('xdotool', ['windowfocus', '--sync', question, 'key', 'Escape'], { env });
+    await driver.wait(() => quitQuestions().length === 0, 5000, 'Cancelling closes the question');
+    assert.ok(await appRunning(), 'Cancelling keeps the app open');
+  };
   const assertTrayStatus = async label => {
     let items = [];
     await driver.wait(() => {
       try {
-        items = JSON.parse(execFileSync('python3', [join(root, 'scripts/read-tray-menu.py'), String(appPid)], {
-          env: privateBusEnvironment, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'],
-        }));
+        items = trayMenu();
         return items.some(item => item.label === label && item.enabled === false);
       } catch { return false; }
     }, 10000, `The native tray must show a disabled "${label}" status`);
@@ -181,7 +220,7 @@ try {
         await driver.wait(workspaceVisible, 60000, 'The workspace opens with plugins off');
         await assertTrayStatus('Workspace running');
       };
-      const workflowReport = await workflow.run(driver, { restartBackend, restartWithPluginsOff });
+      const workflowReport = await workflow.run(driver, { restartBackend, restartWithPluginsOff, cancelQuitting });
       await writeFile(join(artifacts, 'desktop-workflow.json'), `${JSON.stringify(workflowReport, null, 2)}\n`);
       console.log(JSON.stringify(workflowReport));
     }
@@ -319,15 +358,7 @@ try {
           const [pid, parent, comm] = line.trim().split(/\s+/);
           return Number(parent) === appPid && comm.startsWith('WebKitWebProces') && pid !== rendererPid;
         }), 'A replacement renderer process must belong to the same native app');
-        execFileSync('python3', ['-c', `
-import gi, sys
-gi.require_version('Gdk', '3.0')
-from gi.repository import Gdk
-Gdk.init([])
-root = Gdk.get_default_root_window()
-image = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
-image.savev(sys.argv[1], 'png', [], [])
-`, join(artifacts, 'reopen-recovered.png')], { env, stdio: 'ignore' });
+        captureScreen('reopen-recovered.png');
         nativeScreenshot = true;
         reopenReport.webKitCrashRecovery = 'passed';
       }
@@ -363,7 +394,13 @@ image.savev(sys.argv[1], 'png', [], [])
         'Desktop logs contain no authenticated startup URL');
     }
     assert.equal(launchCredentialPrinted, false, 'The desktop never forwards the private startup URL to stdout or stderr');
-    console.log(JSON.stringify({ startupCredentialsPrivate: 'passed', trayBackendStatus: 'passed' }));
+    await driver.wait(() => trayMenu().some(item => item.label === 'Download version 99.0.0' && item.enabled), 15000, 'The tray offers the newer version');
+    trayMenu('Quit DeepSeek Harness');
+    await driver.wait(async () => {
+      assert.deepEqual(quitQuestions(), [], 'Quitting asks nothing when no task is running');
+      return !await appRunning();
+    }, 15000, 'The app quits');
+    console.log(JSON.stringify({ startupCredentialsPrivate: 'passed', trayBackendStatus: 'passed', newerVersionOffered: 'passed', quitWithoutQuestion: 'passed' }));
   }
 } catch (error) {
   const diagnostics = {};
@@ -386,6 +423,7 @@ image.savev(sys.argv[1], 'png', [], [])
   if (driver) { try { await driver.quit(); } catch {} }
   try { process.kill(-server.pid, 'SIGTERM'); } catch {}
   xvfb.kill('SIGTERM');
+  releases.close();
   await workflow?.close();
   await delay(500);
   await rm(scratch, { recursive: true, force: true });
