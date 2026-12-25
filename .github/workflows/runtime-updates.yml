@@ -33,6 +33,7 @@ jobs:
       - name: Update the pins
         env:
           REQUESTED: ${{ inputs.version || 'latest' }}
+          GH_TOKEN: ${{ github.token }}
         run: npm run --silent update:runtime -- "$REQUESTED" --if-newer --pins-only > "$RUNNER_TEMP/summary.md"
       - name: Open a pull request and start its checks
         env:
@@ -92,4 +93,6 @@ jobs:
           npm install --global npm@12.1.0
           npm ci
       - name: Update this checkout and check the result
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run --silent update:runtime -- "${{ matrix.tag }}" --if-newer >> "$GITHUB_STEP_SUMMARY"
