@@ -46,7 +46,7 @@ jobs:
             build-essential pkg-config libgtk-4-dev dpkg-dev \
             xvfb dbus-x11 fonts-ubuntu python3-gi gir1.2-gtk-4.0 \
             python3-pyatspi at-spi2-core python3-pil xdotool tesseract-ocr tesseract-ocr-eng
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: "1.93.1"
           components: rustfmt, clippy
@@ -161,7 +161,7 @@ jobs:
           npm ci --prefix runtime
       - name: Check unchanged upstream plugins through the compatibility host
         run: python3 native/compat/tests/test_compat.py
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: "1.93.1"
       - name: Cache compatibility client build
