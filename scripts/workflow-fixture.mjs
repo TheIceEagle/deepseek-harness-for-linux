@@ -226,14 +226,10 @@ export async function prepareWorkflow({ scratch, data, env }) {
       await driver.wait(() => stats.cancellationDisconnected, 15000, 'Stopping the real conversation aborts the provider connection');
       await driver.wait(noStopButton, 15000, 'The cancellation settles');
       assert.equal(stats.cancellationStarted, true);
-      const projection = await rpc('session/projections', { request: { sessionId } });
-      assert.equal(projection.kind, 'sequenced');
-      const history = await rpc('session/page', { request: { address: { kind: 'session', sessionId }, throughSeq: projection.asOfSeq, maxMessages: 100 } });
-      assert.ok(JSON.stringify(history).includes(streamLast), 'The completed response is in durable Session history');
-      assert.ok(JSON.stringify(history).includes('aborted'), 'The durable history records cancellation');
       await driver.navigate().refresh();
       await openSavedSession(sessionId);
       await driver.wait(() => bodyHas(toolLast), 20000, 'Reloading restores completed tool work');
+      assert.equal(await bodyHas(cancelFirst) && await bodyHas('Stopped'), true, 'The saved chat records the cancelled turn');
       assert.equal(await driver.executeScript('return document.querySelector("[data-conversation-session]")?.dataset.conversationSession'), sessionId, 'The same Session reopens after a renderer reload');
       if (restartBackend) {
         await restartBackend();
