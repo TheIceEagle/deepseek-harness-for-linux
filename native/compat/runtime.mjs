@@ -5,7 +5,7 @@ import { join, resolve, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 // The Harness build this host is tested with. `npm run update:runtime` sets it.
-export const TESTED_RUNTIME = '0.3.0-rc.4';
+export const TESTED_RUNTIME = '0.4.0-rc.2';
 
 const minorRelease = version => /^(\d+\.\d+)\.\d+(?:-[0-9A-Za-z.-]+)?$/.exec(version)?.[1];
 
